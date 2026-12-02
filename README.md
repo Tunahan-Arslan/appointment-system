@@ -40,24 +40,59 @@ in Turkish; code, comments and documentation are in English.
 
 ## Screenshots
 
-> Placeholders. The images go in [docs/screenshots/](docs/screenshots/) with the file names below.
+The interface is in Turkish. All names and contact details shown are made up.
 
-| Screen | File |
-|---|---|
-| Booking: service, staff member, day and free times (desktop) | `docs/screenshots/booking.png` |
-| Booking on a phone (375 px wide) | `docs/screenshots/booking-mobile.png` |
-| "My appointments" with an upcoming and a cancelled appointment | `docs/screenshots/my-appointments.png` |
-| Reschedule, with the current time shown disabled | `docs/screenshots/reschedule.png` |
-| Staff schedule grouped by day | `docs/screenshots/staff-schedule.png` |
-| Working hours editor, one row marked invalid | `docs/screenshots/working-hours.png` |
-| Admin staff detail (info, services, working hours) | `docs/screenshots/admin-staff.png` |
-| 409 message when someone else took the time first | `docs/screenshots/conflict.png` |
-| Swagger UI | `docs/screenshots/swagger.png` |
+### Customer
 
-<!--
-![Booking](docs/screenshots/booking.png)
-![Booking on a phone](docs/screenshots/booking-mobile.png)
--->
+<table>
+  <tr>
+    <th width="50%">Booking</th>
+    <th width="50%">Rescheduling (current time disabled)</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/booking.png" alt="Booking page with service, staff member, day and free times"></td>
+    <td valign="top"><img src="docs/screenshots/reschedule.png" alt="Reschedule page with the current time disabled"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th width="50%">My appointments</th>
+    <th width="50%">Slot taken by someone else (409)</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/my-appointments.png" alt="An upcoming and a cancelled appointment"></td>
+    <td valign="top"><img src="docs/screenshots/conflict.png" alt="Message shown when the chosen time was just taken"></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/booking-mobile.png" alt="Booking page on a phone" width="280">
+</p>
+
+### Staff and admin
+
+<table>
+  <tr>
+    <th width="50%">Staff schedule by day</th>
+    <th width="50%">Working hours validation</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/staff-schedule.png" alt="A staff member's appointments grouped by day"></td>
+    <td valign="top"><img src="docs/screenshots/working-hours.png" alt="Working hours editor with an invalid row marked"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <th width="50%">Admin: staff details</th>
+    <th width="50%">Swagger UI</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/screenshots/admin-staff.png" alt="Admin page with staff details, status and services"></td>
+    <td valign="top"><img src="docs/screenshots/swagger.png" alt="Swagger UI listing the API endpoints"></td>
+  </tr>
+</table>
 
 ## Architecture
 
