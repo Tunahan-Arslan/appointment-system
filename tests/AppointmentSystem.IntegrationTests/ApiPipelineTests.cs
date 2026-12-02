@@ -29,6 +29,15 @@ public class ApiPipelineTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Health_endpoint_is_anonymous_and_checks_the_database()
+    {
+        var response = await factory.CreateClient().GetAsync("/api/health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Unknown_route_returns_404_problem_details_for_logged_in_user()
     {
         var client = await factory.CreateCustomerClientAsync();

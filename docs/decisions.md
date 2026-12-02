@@ -52,6 +52,10 @@ New decisions are appended at the end of each stage.
 | D-45 | 6 | Admin-only `GET /api/staff/{id}/details` with contact data |
 | D-46 | 6 | Staff and admin UI: role menus, one shared schedule page |
 | D-47 | 6 | Saving a staff member's services keeps assignments to inactive services |
+| D-48 | 7 | Compose: the API applies migrations on startup |
+| D-49 | 7 | nginx as the single entry point; forwarded headers only from that proxy |
+| D-50 | 7 | CI: three jobs; Docker is validated only in CI; SQL password generated per run |
+| D-51 | 7 | `GET /api/health` with a database check, built-in health checks |
 
 ---
 
@@ -232,7 +236,7 @@ New decisions are appended at the end of each stage.
   CAPTCHA (third-party dependency, worse UX). Sliding window / token bucket (smoother, but harder to explain;
   fixed window is enough here). Redis-backed distributed limiter (only one API instance).
 - **Known limitations:** counters are per instance and reset on restart; users behind the same NAT share a quota;
-  behind a proxy the forwarded-headers middleware is needed to see the real IP (stage 7).
+  behind a proxy the forwarded-headers middleware is needed to see the real IP (done in stage 7, D-49).
 
 ### D-25 Same login error for every failure (no user enumeration)
 - **Chosen:** unknown email, wrong password and inactive account all return 401 "Invalid email or password.";
@@ -403,7 +407,7 @@ New decisions are appended at the end of each stage.
 - **Why:** same origin, so the API needs no CORS policy, and the production setup (stage 7: one origin, reverse proxy)
   looks the same.
 - **Note:** behind the proxy the API sees every request from 127.0.0.1, so the login rate limit (per IP, D-24) is shared
-  by all local users. Fine in development; stage 7 must forward the client IP (`X-Forwarded-For`) if a proxy is used.
+  by all local users. Fine in development. In Docker nginx forwards the client IP (D-49).
 - **Rejected:** CORS in the API (extra configuration that only development needs).
 
 ### D-42 `GET /api/business` tells the UI the time zone
@@ -470,3 +474,48 @@ New decisions are appended at the end of each stage.
 - **Rejected:** fixing only the UI by sending inactive ids back (any other client, e.g. Swagger, would still lose
   data); deleting assignments when a service is deactivated (reactivation would need a manual re-assignment for
   every staff member).
+
+### D-48 Compose: the API applies migrations on startup
+- **Chosen (by the product owner, stage 7):** `Database:MigrateOnStartup=true` makes the API call
+  `Database.MigrateAsync()` before seeding the admin. Only `docker-compose.yml` sets it; in development migrations
+  stay a manual `dotnet ef database update`, so a schema change is never applied by accident.
+- **Why:** one container, a few lines of code, and `docker compose up` gives a working system on an empty volume.
+- **Rejected:** a separate migration container with `dotnet ef migrations bundle` (closer to production practice,
+  but a second image and start-order rules); applying migrations by hand after `compose up` (easy to forget).
+- **Limitation:** several API instances starting at once could race on the migration. This setup has one instance;
+  with more, migrations should become a separate deployment step.
+
+### D-49 nginx as the single entry point; forwarded headers only from that proxy
+- **Chosen (by the product owner, stage 7):** the web image is nginx serving the Vite build and forwarding `/api/`
+  to the API, the same single-origin setup as the Vite proxy in development (D-41). Only nginx publishes a port.
+- **Client IP:** nginx sets `X-Forwarded-For $remote_addr` (overwrite, not append) and `X-Forwarded-Proto`. The API
+  runs `UseForwardedHeaders` first in the pipeline with `ForwardLimit = 1` and trusts exactly the addresses in
+  `ReverseProxy:KnownProxies`; the framework's default trust of loopback is removed. Compose gives nginx a fixed
+  address (`172.30.0.10`) and passes it to the API.
+- **Why:** without it every login would come from nginx's address and all users would share one rate-limit quota;
+  trusting the header from anyone would let an attacker pick a new IP per request and never be limited.
+- **Tested:** `ForwardedHeadersTests` (in-memory server with a simulated peer address): the trusted proxy's header
+  is used, any other sender's is ignored, only the last hop counts, each client behind the proxy has its own limit,
+  a fake header from a direct client does not reset the limit. Without `UseForwardedHeaders` three of the five
+  tests fail; when every sender is trusted three fail. The CI smoke test repeats the fake-header check through real nginx.
+- **Rejected:** trusting the whole Compose subnet (the Docker gateway address of published ports is in that subnet);
+  the API serving the static files itself (no proxy, so the setup could not be checked in Compose).
+
+### D-50 CI: three jobs; Docker is validated only in CI; SQL password generated per run
+- **Jobs:** backend (build, unit tests, integration tests against SQL Server 2022 in a container), web (`npm ci`,
+  lint, type check + build), docker (build both images, `compose up --wait`, smoke test through nginx: health,
+  pages, time zone data, migrations + admin login, rate limit with a forged `X-Forwarded-For`).
+- **Password (product owner's choice):** generated with `openssl rand` in each run and masked with `::add-mask::`;
+  the Docker job writes a `.env` the same way. Nothing in the repository, no GitHub secret to set up, and pull
+  requests from forks work too. SQL Server is started with `docker run` rather than as a service container,
+  because service containers are created before any step can generate the password.
+- **Why only in CI:** Docker cannot run on the development machine (virtualisation is off, D-01). The workflow is
+  the only place where the images and the Compose file are actually executed.
+- **Rejected:** a fixed password in the workflow file (public repository); a repository secret (fork PRs would fail).
+
+### D-51 `GET /api/health` with a database check, built-in health checks
+- **Chosen:** `AddHealthChecks()` with a small `DatabaseHealthCheck` (`CanConnectAsync`), mapped at `/api/health`
+  (under `/api` so it is reachable through nginx), anonymous. Returns `Healthy` / `Unhealthy` (503).
+- **Why:** one request proves the whole chain nginx → API → SQL Server; no extra NuGet package.
+- **Not done:** no Docker `HEALTHCHECK` for the API container, because the ASP.NET runtime image has no curl/wget;
+  CI polls the endpoint instead. Installing curl only for that was rejected (bigger image, more to patch).

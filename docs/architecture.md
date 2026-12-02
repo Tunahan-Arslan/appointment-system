@@ -38,15 +38,17 @@ appointment-system/
 │       │   ├── Availability/
 │       │   └── Appointments/
 │       ├── Notifications/              # INotificationSender + mock implementation
-│       ├── Common/                     # Error handling, clock abstraction, shared helpers
+│       ├── Common/                     # Error handling, reverse proxy, health check, shared helpers
+│       ├── Dockerfile                  # API image (build context: repository root)
 │       └── Program.cs
 ├── tests/
 │   ├── AppointmentSystem.UnitTests/         # Pure logic (slot calculation, rules), no database
 │   └── AppointmentSystem.IntegrationTests/  # Real HTTP pipeline + real SQL Server
-├── web/                                # React + TypeScript (Vite)
+├── web/                                # React + TypeScript (Vite); Dockerfile + nginx.conf for the web image
 ├── docs/                               # Architecture, decisions, progress
-├── .github/workflows/                  # CI (build + tests, SQL Server service container)
-├── docker-compose.yml                  # API + SQL Server + web (stage 7)
+├── .github/workflows/ci.yml            # CI: backend + tests, web, Docker smoke test
+├── docker-compose.yml                  # SQL Server + API + web (nginx)
+├── .env.example                        # Settings for Compose (copy to .env, never committed)
 ├── AppointmentSystem.slnx
 ├── dotnet-tools.json                   # Local tool manifest (dotnet-ef pinned)
 └── .nvmrc                              # Node version for the frontend
@@ -104,8 +106,8 @@ Implementation (stage 3), all in `Features/Auth`:
   (Registration does reveal that an email exists through 409; that trade-off is accepted for usability.)
 - **Login rate limit:** ASP.NET Core's built-in rate limiter, fixed window, 5 attempts per 60 seconds per
   client IP (configurable under `RateLimiting:Login`). Excess attempts get 429 + `Retry-After`.
-  The counters are in memory (per API instance). Behind a reverse proxy, forwarded headers must be
-  configured so that the real client IP is used (stage 7).
+  The counters are in memory (per API instance). Behind the reverse proxy the client IP comes from
+  `X-Forwarded-For`, accepted only from the proxies in `ReverseProxy:KnownProxies` (D-49).
 - **Startup validation:** missing or short `Jwt:SigningKey` (< 32 characters) stops the API at startup with a
   message telling which user-secret to set.
 - **Known limitation:** no refresh tokens and no token revocation. A deactivated user's token stays valid
@@ -271,12 +273,28 @@ can be added later without touching the booking logic.
 
 | Setting | Development | CI | Docker Compose |
 |---|---|---|---|
-| DB connection string | `dotnet user-secrets` | workflow env variable | `.env` (not committed) |
-| JWT signing key | `dotnet user-secrets` | workflow env variable | `.env` |
-| Seed admin password | `dotnet user-secrets` | workflow env variable | `.env` |
+| DB connection string | `dotnet user-secrets` | generated per run (`TEST_SQLSERVER`) | built from `.env` (`MSSQL_SA_PASSWORD`) |
+| JWT signing key | `dotnet user-secrets` | random per test run / generated `.env` | `.env` |
+| Seed admin password | `dotnet user-secrets` | random per test run / generated `.env` | `.env` |
 
 `appsettings.json` contains only non-secret defaults. `.env.example` documents the
-required variables with placeholder values.
+required variables with empty values; Compose refuses to start while a required one is empty.
+
+### Deployment with Docker Compose (stage 7)
+
+```
+ host :8080 ──► web (nginx, 172.30.0.10) ──/api/──► api :8080 ──► db :1433
+                 React build files                  ASP.NET Core    SQL Server 2022
+```
+
+- Three containers on one internal network; only nginx publishes a port. The API image is the ASP.NET Core
+  runtime image running as a non-root user; the web image is nginx with the Vite build output.
+- The API applies the EF Core migrations on startup (`Database:MigrateOnStartup=true`, only set in Compose,
+  D-48), then seeds the admin. The `db` health check makes the API wait until SQL Server accepts logins.
+- nginx overwrites `X-Forwarded-For` with the address it saw; the API trusts the header only from nginx's
+  fixed address (D-49), so the login rate limit counts real clients.
+- `GET /api/health` checks API + database (D-51); CI calls it through nginx.
+- No TLS inside the stack (D-22): a real deployment terminates HTTPS in front of nginx.
 
 ### Frontend (web/)
 
@@ -306,7 +324,8 @@ required variables with placeholder values.
 
 Integration tests use `WebApplicationFactory` and read the SQL Server connection string from
 the `TEST_SQLSERVER` environment variable. If it is not set, they use the local default
-instance (`.`) with Windows authentication. In GitHub Actions a SQL Server service container is used.
+instance (`.`) with Windows authentication. In GitHub Actions a SQL Server container is started with
+`docker run` and a password generated for that run (D-50).
 
 Planned tests for the business rules (added in the stage that implements the rule):
 

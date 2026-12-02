@@ -8,8 +8,8 @@
 | 3 | Authentication and roles | ✅ Done |
 | 4 | Services, staff, working hours | ✅ Done |
 | 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done |
-| 6 | React frontend | ✅ Done (6b awaiting review) |
-| 7 | Docker Compose, GitHub Actions, README | |
+| 6 | React frontend | ✅ Done |
+| 7 | Docker Compose, GitHub Actions, README | ✅ Done (awaiting review; Docker only verifiable in CI) |
 | 8 | WhatsApp notification (interface + mock sender) | |
 
 ## Stage 0: Tool and version check
@@ -203,3 +203,32 @@ Prerequisite from stage 4: a service, a staff member offering it, and working ho
 5. Log out, book an appointment for that staff member as a customer, then "Ertele" → the next 15-minute time is offered.
 6. Log in as the staff member → "Randevularım" shows it; "Çalışma saatlerim" → shorten that day → 409 with the list.
 7. As admin: "Personel" → the staff member → "Pasifleştir" → refused with a link to their appointments.
+
+## Stage 7: Docker Compose, GitHub Actions, README
+
+- Docker: `src/AppointmentSystem.Api/Dockerfile` (SDK build → ASP.NET runtime, non-root), `web/Dockerfile`
+  (Node build → nginx), `web/nginx.conf`, `docker-compose.yml` (db + api + web, only the web port published),
+  `.env.example`, `.dockerignore` files.
+- API: migrations on startup when `Database:MigrateOnStartup=true` (Compose only, D-48); forwarded headers
+  accepted only from `ReverseProxy:KnownProxies` (D-49); `GET /api/health` (D-51).
+- CI: `.github/workflows/ci.yml` with backend, web and docker jobs (D-50).
+- README rewritten in English: features, screenshot list, architecture, double-booking approach, Docker and
+  local setup, tests, CI badge, troubleshooting.
+- Tests: `ForwardedHeadersTests` (5) and a health test. 30 unit + 105 integration tests pass locally.
+  The forwarded-headers tests were run against two broken variants (middleware removed; every sender trusted):
+  each made three tests fail.
+
+### Verified only in CI (Docker cannot run on the development machine)
+
+Not run locally: the Docker image builds, `docker compose up`, nginx, the startup migration on an empty
+database, the Linux SQL Server container, the integration tests on Linux, and the workflow itself.
+Checked locally instead: `dotnet publish` of the API (same command as the Dockerfile), `npm run build`/`lint`,
+the shell scripts in the workflow (`bash -n`). The first CI run is the real test; its result must be checked.
+
+### Try it
+
+1. Push the branch and open the **Actions** tab: all three jobs should be green; the README badge shows the result.
+2. With Docker available: `Copy-Item .env.example .env`, fill in the values, `docker compose up --build -d`,
+   open <http://localhost:8080>, log in with the `SEED_ADMIN_*` account.
+3. <http://localhost:8080/api/health> → `Healthy`.
+4. Six wrong logins in a minute → the sixth gets the "too many attempts" message.

@@ -1,20 +1,154 @@
 # appointment-system
 
-Appointment booking system for service businesses (beauty salons, clinics, ...), built with
-ASP.NET Core (.NET 10), Entity Framework Core, SQL Server and React.
+[![CI](https://github.com/Tunahan-Arslan/appointment-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Tunahan-Arslan/appointment-system/actions/workflows/ci.yml)
 
-> Work in progress. See [docs/progress.md](docs/progress.md) for the current stage and
-> [docs/architecture.md](docs/architecture.md) for the design.
+An appointment booking system for service businesses such as beauty salons and clinics. Customers
+book, reschedule and cancel appointments online. Staff see their own schedule and set their working
+hours. Admins manage services, staff and every appointment.
 
-## Prerequisites
+Built with ASP.NET Core (.NET 10), Entity Framework Core, SQL Server and React + TypeScript. The UI is
+in Turkish; code, comments and documentation are in English.
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Preventing double bookings](#preventing-double-bookings)
+- [Run with Docker](#run-with-docker)
+- [Local development](#local-development)
+- [Tests and CI](#tests-and-ci)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
+
+## Features
+
+| Role | What they can do |
+|---|---|
+| Visitor | Browse services, staff members and free time slots without an account |
+| Customer | Register, book (service → staff member → day → time), see upcoming and past appointments, reschedule, cancel |
+| Staff | See their own appointments grouped by day, cancel, edit their weekly working hours |
+| Admin | Manage services and staff (create, edit, deactivate), assign services, set anyone's working hours, see and change every appointment |
+
+- **No double bookings**, even with many requests at the same moment (see below).
+- Free slots come from working hours, service duration, a 15-minute grid and existing appointments.
+- All times are shown in the business time zone (`Europe/Istanbul` by default), whatever the visitor's
+  computer is set to.
+- JWT authentication with roles; endpoints require a login unless they are explicitly public.
+- Login rate limit per client IP that also works correctly behind the reverse proxy.
+- Clear error responses (RFC 9457 ProblemDetails), translated to Turkish in the UI.
+
+## Screenshots
+
+> Placeholders. The images go in [docs/screenshots/](docs/screenshots/) with the file names below.
+
+| Screen | File |
+|---|---|
+| Booking: service, staff member, day and free times (desktop) | `docs/screenshots/booking.png` |
+| Booking on a phone (375 px wide) | `docs/screenshots/booking-mobile.png` |
+| "My appointments" with an upcoming and a cancelled appointment | `docs/screenshots/my-appointments.png` |
+| Reschedule, with the current time shown disabled | `docs/screenshots/reschedule.png` |
+| Staff schedule grouped by day | `docs/screenshots/staff-schedule.png` |
+| Working hours editor, one row marked invalid | `docs/screenshots/working-hours.png` |
+| Admin staff detail (info, services, working hours) | `docs/screenshots/admin-staff.png` |
+| 409 message when someone else took the time first | `docs/screenshots/conflict.png` |
+| Swagger UI | `docs/screenshots/swagger.png` |
+
+<!--
+![Booking](docs/screenshots/booking.png)
+![Booking on a phone](docs/screenshots/booking-mobile.png)
+-->
+
+## Architecture
+
+```
+ Browser ──► web (nginx) ──/api/──► api (ASP.NET Core) ──► db (SQL Server)
+             React build files       controllers, EF Core
+             one origin, no CORS     JWT, rate limit, row locks
+```
+
+- **API** (`src/AppointmentSystem.Api`): one ASP.NET Core project organised by feature
+  (`Features/Auth`, `Services`, `Staff`, `Availability`, `Appointments`). Controllers talk to EF Core
+  directly through small service classes; there is no repository layer.
+- **Database**: SQL Server, schema from EF Core migrations. Appointments are stored as UTC instants;
+  working hours as local times of the business. Rules are also enforced with check constraints and indexes.
+- **Web** (`web/`): React + TypeScript (Vite) with `react-router` as the only extra runtime dependency.
+  In development the Vite server forwards `/api`; in Docker nginx does the same.
+- **Security**: JWT (HS256, 60 minutes), roles Admin / Staff / Customer, secure-by-default authorization,
+  same error for every failed login, login rate limit, secrets only in user-secrets or `.env`.
+
+Details: [docs/architecture.md](docs/architecture.md) and the decision log [docs/decisions.md](docs/decisions.md).
+
+## Preventing double bookings
+
+A staff member must never have two overlapping appointments, and neither may a customer. Checking first
+and inserting afterwards is not enough: two requests can both pass the check before either inserts.
+
+Each booking or reschedule therefore runs in one database transaction:
+
+1. Lock the customer's row, then the staff member's row: `SELECT ... WITH (UPDLOCK, ROWLOCK)`.
+   A second request for the same staff member waits here until the first one commits.
+2. Check the rules: in the future, inside working hours, on the slot grid, no overlap for the staff
+   member or the customer (half-open intervals, so 10:00–10:30 and 10:30–11:00 are both allowed).
+3. Insert or update, commit, which releases the locks.
+
+Why this way (alternatives in [D-07](docs/decisions.md#d-07-prevent-double-booking-with-a-per-staff-row-lock)):
+
+- Only requests for the **same** staff member wait for each other; everyone else books in parallel.
+- A unique index would only catch identical start times, not overlaps such as 10:00–11:00 and 10:30–11:30.
+- The lock order is always customer → staff, so our own transactions cannot deadlock each other.
+- Admin operations that could invalidate appointments (deactivating a staff member, changing working
+  hours) take the same staff lock, so they cannot race with a booking either.
+- If a lock cannot be obtained in time, the API returns **503** with `Retry-After`; if the time was taken,
+  **409**, and the UI reloads the free times.
+
+The concurrency tests start up to 25 requests at the same moment against a real SQL Server. With the
+lock removed they fail (for example 12 of 25 bookings for the same slot succeeded); with it, exactly one
+wins. See [D-38](docs/decisions.md#d-38-concurrency-is-proven-by-tests-that-fail-without-the-lock).
+
+## Run with Docker
+
+Starts SQL Server, the API and the web app. Requires Docker with Compose v2.
+
+1. Create the settings file and fill in the values (comments in the file explain each one):
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   `.env` is ignored by git; only `.env.example` (with empty values) is in the repository.
+
+2. Build and start:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+3. Open <http://localhost:8080> (or the `WEB_PORT` from `.env`). The first start takes a minute: SQL
+   Server initialises, then the API applies the migrations and creates the admin from
+   `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
+
+4. Check the API: <http://localhost:8080/api/health> should answer `Healthy`.
+
+Stop with `docker compose down` (data stays in the `db-data` volume) or `docker compose down --volumes`
+(deletes the database).
+
+Notes:
+
+- Only the web port is published. The API and SQL Server are reachable only inside the Compose network.
+- The API runs in the `Production` environment, so Swagger is off. Use local development for Swagger.
+- There is no HTTPS in this setup. In a real deployment TLS is terminated in front of nginx.
+- The API connects as `sa` to keep the setup short; a real deployment would use a dedicated login.
+
+## Local development
+
+Prerequisites:
 
 | Tool | Version |
 |---|---|
 | .NET SDK | 10.0 |
 | SQL Server | 2022 (Developer / Express), or any reachable instance |
-| Node.js | see [.nvmrc](.nvmrc) (frontend, later stage) |
-
-## Local setup
+| Node.js | see [.nvmrc](.nvmrc) |
 
 Run all commands from the repository root.
 
@@ -72,6 +206,8 @@ dotnet user-secrets list --project src/AppointmentSystem.Api
 dotnet tool run dotnet-ef database update --project src/AppointmentSystem.Api
 ```
 
+In development migrations are applied by hand on purpose; only Docker applies them at startup.
+
 ### 4. Run the API
 
 ```powershell
@@ -96,20 +232,33 @@ Open <http://localhost:5173>. The Vite dev server forwards every `/api/...` requ
 `http://localhost:5236`, so the browser sees a single origin and no CORS setup is needed. If the API runs
 on another address, start Vite with `$env:API_URL = "http://localhost:<port>"; npm run dev`.
 
-To try the customer flow you need at least one service and one staff member with working hours; create
-them in Swagger as admin (see [docs/progress.md](docs/progress.md), stage 4).
+Log in as the admin to create a service and a staff member with working hours ("Hizmetler",
+"Personel"); then the booking page offers free times.
 
 Other commands in `web/`: `npm run build` (type check + production build), `npm run lint`.
 
-### 6. Run the tests
+## Tests and CI
 
 ```powershell
 dotnet test
 ```
 
+| Project | What it covers |
+|---|---|
+| `tests/AppointmentSystem.UnitTests` | Slot calculation, overlap rules, working hours validation, time zones, tokens |
+| `tests/AppointmentSystem.IntegrationTests` | The real API in memory against a real SQL Server: auth and roles, every endpoint, migrations and collation, concurrency (parallel bookings), lock timeouts, login rate limit, forwarded headers behind a proxy |
+
 Integration tests create a temporary database `AppointmentSystem_Tests_<guid>` on the local default
 instance (`.`) with Windows authentication and drop it afterwards. To use another server, set the
 `TEST_SQLSERVER` environment variable to a connection string without a database name.
+
+[GitHub Actions](.github/workflows/ci.yml) runs three jobs on every push to `main` and every pull request:
+
+| Job | Steps |
+|---|---|
+| Backend | build, unit tests, integration tests against a SQL Server container (password generated per run) |
+| Web | `npm ci`, lint, type check and build |
+| Docker | build both images, `docker compose up`, smoke test through nginx: health check, web pages, migrations and admin login, rate limit with a forged `X-Forwarded-For` |
 
 ## Troubleshooting
 
@@ -128,6 +277,17 @@ proxy then answers 502). Start the API (step 4) or set `API_URL`.
 **Cannot connect to SQL Server**: check that the SQL Server service is running and that the
 server name in the connection string matches your instance (`.` or `.\SQLEXPRESS`).
 
+**`docker compose up` says `Set MSSQL_SA_PASSWORD in .env`**: `.env` is missing or a required value is
+empty. Copy `.env.example` to `.env` and fill it in.
+
+**The `db` container never becomes healthy**: the SA password does not meet SQL Server's rules (at least
+8 characters, three of upper case, lower case, digits, symbols). Check with `docker compose logs db`,
+fix `.env`, then `docker compose down --volumes` and start again.
+
+**`Pool overlaps with other one on this address space`**: the Compose network uses `172.30.0.0/24`. If
+that range is taken on your machine, change the subnet, the web container's `ipv4_address` and
+`ReverseProxy__KnownProxies__0` in `docker-compose.yml` together.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md)
@@ -135,3 +295,7 @@ server name in the connection string matches your instance (`.` or `.\SQLEXPRESS
 - [API endpoints](docs/api.md)
 - [Decision log](docs/decisions.md)
 - [Progress](docs/progress.md)
+
+## License
+
+See [LICENSE](LICENSE).

@@ -35,14 +35,26 @@ builder.Services.AddControllers()
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+builder.Services.AddReverseProxySupport();
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
 var app = builder.Build();
 
-// Create the first admin from configuration if there is none yet.
 using (var scope = app.Services.CreateScope())
 {
+    // Docker Compose sets Database:MigrateOnStartup=true (D-48). In development migrations stay a manual
+    // `dotnet ef database update`, so a schema change is never applied by accident.
+    if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+    {
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    }
+
+    // Create the first admin from configuration if there is none yet.
     await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
 }
+
+// First, so everything after it (rate limiter, logging) sees the real client IP. Only trusted proxies count (D-49).
+app.UseForwardedHeaders();
 
 // Unhandled exceptions and empty error responses become RFC 9457 ProblemDetails JSON.
 app.UseExceptionHandler();
@@ -59,6 +71,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+app.MapHealthChecks("/api/health").AllowAnonymous(); // "Healthy" (200) or "Unhealthy" (503), D-51
 
 app.Run();
 

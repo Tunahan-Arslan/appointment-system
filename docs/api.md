@@ -20,6 +20,12 @@ Calling a protected endpoint: send `Authorization: Bearer <accessToken>`.
 Every endpoint requires a login unless marked **Anon** (fallback policy). This also means that
 an anonymous request to a URL that does not exist gets 401, not 404.
 
+## Health
+
+| Method | Path | Who | Description |
+|---|---|---|---|
+| GET | `/api/health` | Anon | Plain text `Healthy` (200) when the API can reach the database, `Unhealthy` (503) otherwise. Used by the Docker smoke test in CI (D-51) |
+
 ## Business
 
 | Method | Path | Who | Description |

@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# "bash" (instead of the default) adds -o pipefail: a failing curl in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, unit + integration tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      # Throw-away SQL Server for the integration tests. The password is generated for this run only
+      # and masked in the logs, so there is no password in the repository and no secret to set up (D-50).
+      - name: Start SQL Server
+        run: |
+          password="Ci-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          docker run -d --name sql -p 1433:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 30); do
+            if docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$password" -Q "SELECT 1" -b -o /dev/null; then
+              echo "SQL Server is ready."
+              echo "TEST_SQLSERVER=Server=localhost,1433;User Id=sa;Password=$password;TrustServerCertificate=True" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs sql
+          exit 1
+
+      - name: Restore
+        run: dotnet restore AppointmentSystem.slnx
+
+      - name: Build
+        run: dotnet build AppointmentSystem.slnx --configuration Release --no-restore
+
+      - name: Unit tests
+        run: dotnet test tests/AppointmentSystem.UnitTests --configuration Release --no-build
+
+      - name: Integration tests (real SQL Server)
+        run: dotnet test tests/AppointmentSystem.IntegrationTests --configuration Release --no-build
+
+  web:
+    name: Web (lint, type check, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  docker:
+    name: Docker (build images, Compose up, smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Same idea as .env.example, with values generated for this run only.
+      - name: Create .env
+        run: |
+          sa_password="Ci-$(openssl rand -hex 16)"
+          admin_password="Admin-$(openssl rand -hex 12)"
+          jwt_key="$(openssl rand -base64 48)"
+          echo "::add-mask::$sa_password"
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$jwt_key"
+          {
+            echo "MSSQL_SA_PASSWORD=$sa_password"
+            echo "JWT_SIGNING_KEY=$jwt_key"
+            echo "SEED_ADMIN_EMAIL=admin@ci.example.com"
+            echo "SEED_ADMIN_PASSWORD=$admin_password"
+            echo "WEB_PORT=8080"
+          } > .env
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+
+      - name: Validate the Compose file
+        run: docker compose config --quiet
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start the stack
+        run: docker compose up --detach --wait --wait-timeout 180
+
+      - name: Smoke test (through nginx, like a browser)
+        run: |
+          base=http://localhost:8080
+
+          echo "1. Health: nginx -> API -> SQL Server"
+          for i in $(seq 1 30); do
+            status=$(curl -s -o /tmp/health -w '%{http_code}' "$base/api/health" || true)
+            if [ "$status" = "200" ]; then break; fi
+            sleep 3
+          done
+          echo "   status $status, body: $(cat /tmp/health)"
+          test "$status" = "200"
+          grep -qx Healthy /tmp/health
+
+          echo "2. Web app and a client-side route are served"
+          page=$(curl -sf "$base/");            grep -q 'id="root"' <<< "$page"
+          page=$(curl -sf "$base/admin/staff"); grep -q 'id="root"' <<< "$page"
+
+          echo "3. Business settings (time zone database present in the image)"
+          business=$(curl -sf "$base/api/business")
+          echo "   $business"
+          grep -q 'Europe/Istanbul' <<< "$business"
+
+          echo "4. Migrations ran and the admin was seeded: admin can log in"
+          login() {
+            curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/auth/login" \
+              -H 'Content-Type: application/json' -H "X-Forwarded-For: $1" \
+              -d "{\"email\":\"admin@ci.example.com\",\"password\":\"$2\"}"
+          }
+          status=$(login 192.0.2.1 "$ADMIN_PASSWORD")
+          echo "   admin login: $status"
+          test "$status" = "200"
+
+          echo "5. Login rate limit (5 per minute) cannot be escaped with a fake X-Forwarded-For"
+          # nginx replaces the header with the real address, so every attempt counts for this runner.
+          # The admin login above was attempt 1, so attempts 2-5 get 401 and attempt 6 gets 429.
+          for i in 2 3 4 5 6; do
+            status=$(login "198.51.100.$i" "wrong-password")
+            echo "   attempt $i: $status"
+          done
+          test "$status" = "429"
+
+          echo "Smoke test passed."
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes

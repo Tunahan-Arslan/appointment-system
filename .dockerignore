@@ -1,0 +1,15 @@
+# Build context of the API image is the repository root; keep it small and free of secrets.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+.git/
+.github/
+.vs/
+.vscode/
+docs/
+tests/
+web/
+**/*.user
+**/.env
+**/.env.*

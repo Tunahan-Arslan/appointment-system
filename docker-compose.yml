@@ -1,0 +1,68 @@
+# Whole system on one machine: SQL Server + API + web (nginx). See README "Run with Docker".
+# Secrets come from .env (copy .env.example). Only the web port is published; the API and the
+# database are reachable only inside the Compose network.
+name: appointment-system
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env (see .env.example)}
+    volumes:
+      - db-data:/var/opt/mssql
+    healthcheck:
+      # $$ = a literal $ for the shell inside the container (Compose would replace a single $).
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - internal
+
+  api:
+    build:
+      context: .
+      dockerfile: src/AppointmentSystem.Api/Dockerfile
+    environment:
+      ConnectionStrings__AppointmentSystem: "Server=db;Database=AppointmentSystem;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env (see .env.example)}
+      SeedAdmin__Email: ${SEED_ADMIN_EMAIL:-}
+      SeedAdmin__Password: ${SEED_ADMIN_PASSWORD:-}
+      # Creates / updates the database schema when the API starts (D-48).
+      Database__MigrateOnStartup: "true"
+      # Forwarded headers are accepted only from the web container (fixed address below, D-49).
+      ReverseProxy__KnownProxies__0: 172.30.0.10
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - internal
+
+  web:
+    build: web
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      internal:
+        ipv4_address: 172.30.0.10
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  db-data:
