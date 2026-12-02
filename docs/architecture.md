@@ -78,9 +78,15 @@ repository on top of EF Core (see decision D-03).
 - Each user has exactly **one role**: `Admin`, `Staff` or `Customer`. The role is a claim in the token.
 - Endpoints are protected with `[Authorize(Roles = ...)]`. Ownership rules
   ("a customer can only cancel their own appointment") are checked in the service layer.
-- Customers can register themselves. Staff accounts are created by an admin.
-  The first admin is seeded at startup from configuration (user-secrets / environment
-  variables), never from a value committed to the repository.
+- Customers can register themselves. The register request has **no role field**; the server
+  always assigns `Customer`. Sending `"role": "Admin"` in the JSON has no effect (the request
+  type does not contain the property, so it is never bound — protection against mass assignment).
+- Staff accounts are created by an admin. There is no endpoint that creates an admin.
+- **First admin:** at startup the API checks whether any admin exists. If not, and
+  `SeedAdmin:Email` and `SeedAdmin:Password` are configured (user-secrets in development,
+  environment variables / `.env` elsewhere), it creates that admin. If they are not configured,
+  it logs a warning and starts without an admin. The password never appears in the repository;
+  only placeholder names appear in `.env.example`.
 
 ### Time handling
 
@@ -102,32 +108,76 @@ For a given staff member, service and local date:
    - is in the future,
    - does not overlap any **scheduled** (not cancelled) appointment of that staff member.
 
+Intervals are **half-open**: `[start, end)`. The end minute is not part of the appointment.
 Two intervals overlap when `existing.Start < new.End && new.Start < existing.End`.
+So `10:00–10:30` and `10:30–11:00` do **not** overlap and can be booked back to back.
+Only appointments with status `Scheduled` count; **cancelled appointments never block a slot**.
 This logic is a pure function and is covered by unit tests.
+
+### Booking rules (create and reschedule)
+
+Create and reschedule run **the same validation and the same locking code**. A request is
+rejected when any of these is true:
+
+| Rule | Status |
+|---|---|
+| Start is not in the future (compared with `TimeProvider` "now") | 400 |
+| Start is not on the slot grid (shift start + n × `SlotIntervalMinutes`) | 400 |
+| `[start, end)` is not completely inside the staff member's working hours for that local day (or it is a day off) | 400 |
+| Staff member is inactive or does not offer the service; service is inactive (create only) | 400 |
+| Overlaps another **scheduled** appointment of the **same staff member** | 409 |
+| Overlaps another **scheduled** appointment of the **same customer** (with any staff member) | 409 |
+
+Duration and price are taken from the service **once, at booking time**, and stored on the
+appointment (`EndUtc`, `Price`). Changing a service later does not change existing appointments.
+A rescheduled appointment keeps its original duration and price.
+
+**Reschedule with a different staff member:** the request may contain an optional `staffId`.
+The new staff member must be active and offer the appointment's service. The lock is taken on
+the **target** staff member (the one whose calendar receives the appointment). Freeing a slot on
+the old staff member's calendar needs no lock: making a slot free can never cause a double booking.
+The appointment being moved is excluded from the overlap checks (moving 10:00 → 10:15 with a
+45-minute service must not conflict with itself).
 
 ### Preventing double booking (including concurrent requests)
 
 Checking "is the slot free?" and then inserting is not enough: two requests can both
 pass the check before either inserts (a race condition). The booking therefore runs
-inside a database transaction that **locks the staff member's row first**:
+inside a database transaction that **locks rows first, always in the same order**:
 
 ```sql
 BEGIN TRAN;
-SELECT Id FROM Staff WITH (UPDLOCK, ROWLOCK) WHERE Id = @staffId;  -- second request waits here
--- check overlap with existing scheduled appointments
--- insert the appointment
-COMMIT;                                                             -- lock released
+SELECT Id FROM Users WITH (UPDLOCK, ROWLOCK) WHERE Id = @customerId; -- 1. customer
+SELECT Id FROM Staff WITH (UPDLOCK, ROWLOCK) WHERE Id = @staffId;    -- 2. target staff member
+-- check overlap for the staff member and for the customer
+-- insert (or update, for reschedule) the appointment
+COMMIT;                                                               -- locks released
 ```
 
 - Requests for the **same** staff member are processed one at a time. The second one
   sees the first appointment and gets **409 Conflict**.
-- Requests for **different** staff members do not block each other.
-- Rescheduling uses the same lock and excludes the appointment being moved from the overlap check.
+- The customer lock does the same for one customer booking two staff members at the same
+  moment (two browser tabs).
+- Requests for **different** staff members and different customers do not block each other.
+- The lock order is fixed (customer, then staff). Every transaction waits in the same order,
+  so two transactions cannot each hold the lock the other one needs (no deadlock cycle).
 
 This is verified by an integration test that sends many parallel booking requests for
 the same slot against real SQL Server and asserts that exactly one succeeds.
 Alternatives (unique index, serializable isolation, optimistic concurrency, slot table)
 and why they were not chosen are in decision D-07.
+
+### Ownership (who can see and change what)
+
+| Role | Sees | Can cancel | Can reschedule |
+|---|---|---|---|
+| Customer | own appointments | own | own |
+| Staff | appointments assigned to them | assigned to them | – |
+| Admin | all | all | all |
+
+Ownership is checked in the service layer, by filtering queries with the caller's id from the token,
+never with an id sent by the client. Accessing someone else's appointment returns **404**
+(not 403), so a caller cannot discover which appointment ids exist.
 
 ### Error responses
 
@@ -166,5 +216,20 @@ required variables with placeholder values.
 | Integration | `IntegrationTests` | real SQL Server, one throw-away database per test run | HTTP pipeline, auth/roles, EF mappings, booking + concurrency |
 
 Integration tests use `WebApplicationFactory` and read the SQL Server connection string from
-configuration: the local default instance (`.`) during development, a SQL Server service
-container in GitHub Actions.
+the `TEST_SQLSERVER` environment variable. If it is not set, they use the local default
+instance (`.`) with Windows authentication. In GitHub Actions a SQL Server service container is used.
+
+Planned tests for the business rules (added in the stage that implements the rule):
+
+| Rule | Test |
+|---|---|
+| Back-to-back appointments | `10:00–10:30` then `10:30–11:00` both succeed |
+| Cancelled does not block | book, cancel, book the same slot again → succeeds |
+| Staff overlap | second overlapping booking for same staff → 409 |
+| Customer overlap | same customer, same time, different staff → 409 |
+| Concurrency | N parallel requests for the same slot → exactly 1 × 201, rest 409 |
+| Reschedule | to a free slot → 200; onto another appointment → 409; to another staff member who does not offer the service → 400 |
+| Past / outside hours / off-grid | → 400 |
+| Ownership | customer B cannot list, get, cancel or reschedule customer A's appointment (404); list returns only own |
+| Register | body containing `"role": "Admin"` still creates a `Customer` |
+| Snapshot | change service duration and price → existing appointment unchanged |

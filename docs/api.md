@@ -9,7 +9,7 @@ Roles: **A** = Admin, **S** = Staff, **C** = Customer, **Anon** = no login neede
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| POST | `/api/auth/register` | Anon | Customer self-registration |
+| POST | `/api/auth/register` | Anon | Customer self-registration. Body: `{ fullName, email, password, phoneNumber? }`. No role field: always `Customer` |
 | POST | `/api/auth/login` | Anon | Returns `{ accessToken, expiresAt, user }` |
 | GET | `/api/auth/me` | A, S, C | Current user's profile |
 
@@ -62,16 +62,23 @@ Example response:
 | GET | `/api/appointments/{id}` | A, S, C | One appointment (same visibility as above, otherwise 404) |
 | POST | `/api/appointments` | C, A | Book. Body: `{ staffId, serviceId, start, notes?, customerId? }` (`customerId` only for admin) |
 | POST | `/api/appointments/{id}/cancel` | A, S (own), C (own) | Cancel a scheduled future appointment |
-| POST | `/api/appointments/{id}/reschedule` | A, C (own) | Move to a new start time. Body: `{ start }` |
+| POST | `/api/appointments/{id}/reschedule` | A, C (own) | Move to a new start time, optionally to another staff member. Body: `{ start, staffId? }` |
 
 Booking and rescheduling return **409 Conflict** when the time is no longer free.
+"Own" means the id in the caller's token matches; otherwise the API answers **404**.
 
 ### Booking rules
 
+The full table is in [architecture.md](architecture.md#booking-rules-create-and-reschedule).
+Create and reschedule share the same rules:
+
 - The staff member must be active and offer the service.
-- The appointment must be in the future and fully inside the staff member's working hours.
-- It must not overlap another scheduled appointment of the same staff member
-  (enforced with a row lock, also for concurrent requests).
+- The appointment must be in the future, on the slot grid, and fully inside the staff member's
+  working hours for that day (400 otherwise).
+- It must not overlap another scheduled appointment of the same staff member, nor another
+  scheduled appointment of the same customer (409). Cancelled appointments are ignored and
+  back-to-back appointments (`10:00–10:30`, `10:30–11:00`) are allowed.
+- Duration and price are copied from the service at booking time; reschedule keeps them.
 - Cancel and reschedule are only allowed for **scheduled** appointments that have not started yet.
 
 `cancel` and `reschedule` are `POST` actions instead of `PATCH`/`PUT`, because they are
