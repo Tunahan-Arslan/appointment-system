@@ -1,4 +1,7 @@
+using AppointmentSystem.Api.Common.Errors;
+using AppointmentSystem.Api.Common.OpenApi;
 using AppointmentSystem.Api.Data;
+using AppointmentSystem.Api.Features.Auth;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,11 +17,21 @@ builder.Services.AddDbContext<AppDbContext>((serviceProvider, options) =>
     options.UseSqlServer(connectionString);
 });
 
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddAuthFeature();
+
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
+builder.Services.AddExceptionHandler<AppExceptionHandler>();
+builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
 
 var app = builder.Build();
+
+// Create the first admin from configuration if there is none yet.
+using (var scope = app.Services.CreateScope())
+{
+    await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
+}
 
 // Unhandled exceptions and empty error responses become RFC 9457 ProblemDetails JSON.
 app.UseExceptionHandler();
@@ -26,12 +39,14 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();                         // /openapi/v1.json
+    app.MapOpenApi().AllowAnonymous();        // /openapi/v1.json
     app.UseSwaggerUI(options =>               // /swagger
         options.SwaggerEndpoint("/openapi/v1.json", "Appointment System API v1"));
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 
 app.Run();

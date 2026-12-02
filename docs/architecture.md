@@ -88,6 +88,35 @@ repository on top of EF Core (see decision D-03).
   it logs a warning and starts without an admin. The password never appears in the repository;
   only placeholder names appear in `.env.example`.
 
+Implementation (stage 3), all in `Features/Auth`:
+
+| Piece | What it does |
+|---|---|
+| `TokenService` | Creates an HS256-signed JWT with `sub` (user id), `email`, `name`, `role`; lifetime `Jwt:AccessTokenMinutes` (60). |
+| `AuthSetup` | JWT bearer validation (issuer, audience, key, algorithm, lifetime with 30 s clock skew), fallback policy, login rate limiter, options validated at startup. |
+| `AuthService` | Register (always Customer, 409 on duplicate email even under a race thanks to the unique index), login, current user. |
+| `AdminSeeder` | Creates the first admin from `SeedAdmin:*` if no admin exists; never promotes an existing user. |
+
+- **Secure by default:** a fallback authorization policy requires an authenticated user for every
+  endpoint that is not explicitly `[AllowAnonymous]`. Forgetting `[Authorize]` cannot expose an endpoint.
+- **No user enumeration at login:** unknown email, wrong password and inactive account return the same
+  401 message, and for an unknown email a dummy hash is still verified so the response time is similar.
+  (Registration does reveal that an email exists through 409; that trade-off is accepted for usability.)
+- **Login rate limit:** ASP.NET Core's built-in rate limiter, fixed window, 5 attempts per 60 seconds per
+  client IP (configurable under `RateLimiting:Login`). Excess attempts get 429 + `Retry-After`.
+  The counters are in memory (per API instance). Behind a reverse proxy, forwarded headers must be
+  configured so that the real client IP is used (stage 7).
+- **Startup validation:** missing or short `Jwt:SigningKey` (< 32 characters) stops the API at startup with a
+  message telling which user-secret to set.
+- **Known limitation:** no refresh tokens and no token revocation. A deactivated user's token stays valid
+  until it expires (at most 60 minutes), but `/api/auth/me` and later ownership checks read the user from the database.
+
+### Error handling
+
+Services throw small exception types for **expected** errors (`BusinessRuleException` → 400,
+`NotFoundException` → 404, `ConflictException` → 409). `AppExceptionHandler` turns them into ProblemDetails.
+Any other exception is a bug and becomes a generic 500 without internal details.
+
 ### Time handling
 
 - The business works in **one configured time zone** (`Business:TimeZone`, e.g. `Europe/Istanbul`).
@@ -186,10 +215,11 @@ All errors use the standard **ProblemDetails** format (RFC 9457):
 | Status | When |
 |---|---|
 | 400 | Validation failed (missing fields, end before start, ...) |
-| 401 | No or invalid token |
+| 401 | No or invalid token, or failed login |
 | 403 | Valid token, but not allowed (wrong role or not the owner) |
 | 404 | Resource does not exist (or is not visible to the caller) |
 | 409 | Slot already taken, or business rule conflict |
+| 429 | Too many login attempts |
 
 ### Notifications
 

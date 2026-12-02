@@ -4,9 +4,9 @@
 |---|---|---|
 | 0 | Tool and version check | ✅ Done |
 | 1 | Architecture and database design | ✅ Done |
-| 2 | Backend skeleton, database, migrations | ✅ Done (awaiting review) |
-| 3 | Authentication and roles | ⏳ Next |
-| 4 | Services, staff, working hours | |
+| 2 | Backend skeleton, database, migrations | ✅ Done |
+| 3 | Authentication and roles | ✅ Done (awaiting review) |
+| 4 | Services, staff, working hours | ⏳ Next |
 | 5 | Appointment logic, double-booking prevention, concurrency test | |
 | 6 | React frontend | |
 | 7 | Docker Compose, GitHub Actions, README | |
@@ -62,4 +62,28 @@ dotnet user-secrets set "ConnectionStrings:AppointmentSystem" "Server=.;Database
 dotnet tool run dotnet-ef database update --project src/AppointmentSystem.Api
 dotnet run --project src/AppointmentSystem.Api --launch-profile http   # then open http://localhost:5236/swagger
 dotnet test
+```
+
+## Stage 3: Authentication and roles
+
+- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` (see [api.md](api.md)).
+- JWT bearer authentication, one role claim per user, secure-by-default fallback policy.
+- First admin seeded from `SeedAdmin:*` configuration; JWT key from `Jwt:SigningKey`. Neither is in the repository.
+- Login rate limit (5 / minute / IP, 429 + `Retry-After`).
+- Expected errors (`400/404/409`) mapped to ProblemDetails in one place.
+- Swagger UI has an **Authorize** button (bearer scheme in the OpenAPI document).
+- Tests: 5 unit (token contents and expiry, email normalisation) + 33 integration (registration, login,
+  token validation, seeding, roles, rate limit, pipeline, schema). All passing.
+
+### Required secrets (development)
+
+Run once from the repository root. Replace the placeholders; the values stay in your user profile, not in the repo.
+
+```powershell
+# Random 256-bit signing key, generated and stored without being printed
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+dotnet user-secrets set "Jwt:SigningKey" ([Convert]::ToBase64String($bytes)) --project src/AppointmentSystem.Api
+
+dotnet user-secrets set "SeedAdmin:Email" "<admin-email>" --project src/AppointmentSystem.Api
+dotnet user-secrets set "SeedAdmin:Password" "<admin-password-min-8-chars>" --project src/AppointmentSystem.Api
 ```

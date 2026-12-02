@@ -29,13 +29,23 @@ public class ApiPipelineTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Unknown_route_returns_problem_details()
+    public async Task Unknown_route_returns_404_problem_details_for_logged_in_user()
     {
-        var client = factory.CreateClient();
+        var client = await factory.CreateCustomerClientAsync();
 
         var response = await client.GetAsync("/api/does-not-exist");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Unknown_route_returns_401_for_anonymous_user()
+    {
+        // The fallback authorization policy also applies when no endpoint matches,
+        // so anonymous callers cannot probe which routes exist.
+        var response = await factory.CreateClient().GetAsync("/api/does-not-exist");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }

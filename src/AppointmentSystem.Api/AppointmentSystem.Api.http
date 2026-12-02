@@ -4,4 +4,30 @@
 GET {{AppointmentSystem.Api_HostAddress}}/openapi/v1.json
 Accept: application/json
 
+### Register a customer
+POST {{AppointmentSystem.Api_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Test Customer",
+  "email": "customer@example.com",
+  "password": "<customer-password>"
+}
+
+### Log in (copy accessToken from the response into @token below)
+POST {{AppointmentSystem.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@example.com",
+  "password": "<customer-password>"
+}
+
+###
+@token = <paste-access-token-here>
+
+### Current user (protected)
+GET {{AppointmentSystem.Api_HostAddress}}/api/auth/me
+Authorization: Bearer {{token}}
+
 ###

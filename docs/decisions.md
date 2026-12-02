@@ -27,6 +27,12 @@ New decisions are appended at the end of each stage.
 | D-20 | 2 | Database rules also enforced with check constraints |
 | D-21 | 2 | One throw-away database per integration test run |
 | D-22 | 2 | No HTTPS redirection inside the API |
+| D-23 | 3 | JWT details: HS256, 60 minutes, no refresh token |
+| D-24 | 3 | Login rate limit: built-in fixed window per IP |
+| D-25 | 3 | Same login error for every failure (no user enumeration) |
+| D-26 | 3 | Secure by default: fallback authorization policy |
+| D-27 | 3 | Expected errors as exceptions, mapped centrally to ProblemDetails |
+| D-28 | 3 | Settings validated at startup; secrets random per test run |
 
 ---
 
@@ -189,3 +195,51 @@ New decisions are appended at the end of each stage.
 - **Why:** in the Docker setup TLS is terminated in front of the API (reverse proxy / hosting platform);
   redirecting inside the container only causes warnings and redirect loops. Locally the `https` launch profile is still available.
 - **Rejected:** keeping it (warnings in tests and containers without an HTTPS port).
+
+### D-23 JWT details: HS256, 60 minutes, no refresh token
+- **Chosen:** symmetric HMAC-SHA256 key (`Jwt:SigningKey`, at least 32 characters) from user-secrets / environment.
+  Claims `sub`, `email`, `name`, `role`. `MapInboundClaims = false` so claim names stay as in the token.
+  Lifetime 60 minutes, clock skew 30 seconds (default would be 5 minutes). Only HS256 is accepted.
+- **Why:** one API both issues and validates tokens, so one shared secret is enough and easy to explain.
+- **Rejected:** RS256 key pair (useful when *other* services validate tokens without being able to issue them).
+  Refresh tokens (need storage, rotation and revocation; out of scope, the user logs in again).
+  Cookie authentication (would also need CSRF protection; how the SPA stores the token is decided in stage 6).
+
+### D-24 Login rate limit: built-in fixed window per IP
+- **Chosen:** `Microsoft.AspNetCore.RateLimiting`, policy `login`, 5 requests / 60 s per client IP, no queue,
+  429 with `Retry-After`. Only on `POST /api/auth/login`. Limits come from configuration.
+- **Why:** slows down password guessing with no extra package and a few lines of code.
+- **Rejected:** account lockout after N failures (an attacker could lock a real user out on purpose).
+  CAPTCHA (third-party dependency, worse UX). Sliding window / token bucket (smoother, but harder to explain;
+  fixed window is enough here). Redis-backed distributed limiter (only one API instance).
+- **Known limitations:** counters are per instance and reset on restart; users behind the same NAT share a quota;
+  behind a proxy the forwarded-headers middleware is needed to see the real IP (stage 7).
+
+### D-25 Same login error for every failure (no user enumeration)
+- **Chosen:** unknown email, wrong password and inactive account all return 401 "Invalid email or password.";
+  for an unknown email a dummy password hash is verified anyway, so timing is similar.
+- **Why:** an attacker should not learn which emails have accounts.
+- **Trade-off:** registration still answers 409 for a taken email. Hiding that would need an email-confirmation
+  flow, which is out of scope.
+
+### D-26 Secure by default: fallback authorization policy
+- **Chosen:** `SetFallbackPolicy(RequireAuthenticatedUser)`. Public endpoints must say `[AllowAnonymous]`.
+- **Why:** a forgotten `[Authorize]` would otherwise silently publish an endpoint. Now the mistake is the safe one.
+- **Side effect:** an anonymous request to an unknown URL gets 401 instead of 404 (the policy also applies when no
+  endpoint matches). This is acceptable and does not reveal which routes exist. Swagger UI is served by
+  middleware before authorization, and the OpenAPI document is explicitly anonymous.
+
+### D-27 Expected errors as exceptions, mapped centrally to ProblemDetails
+- **Chosen:** `ConflictException`, `NotFoundException`, `BusinessRuleException` thrown by services and converted by
+  one `IExceptionHandler`. Login returns `null` instead of throwing, because a failed login is a normal outcome.
+- **Why:** controllers stay short and every error has the same ProblemDetails shape.
+- **Rejected:** a `Result<T>` type returned from every service method (explicit, but adds a lot of boilerplate
+  for a small project). Returning `IActionResult` from services (mixes HTTP into business code).
+
+### D-28 Settings validated at startup; secrets random per test run
+- **Chosen:** `ValidateDataAnnotations().ValidateOnStart()` for JWT and rate-limit settings. Integration tests generate
+  a random signing key and admin password for each run, and role checks use a controller that exists only in the
+  test assembly.
+- **Why:** a missing secret fails immediately with a clear message, not at the first login in production.
+  Nothing secret, not even a test key, is committed.
+- **Rejected:** a fixed test key in `appsettings.Development.json` (easy to copy into production by mistake).

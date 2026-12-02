@@ -9,9 +9,16 @@ Roles: **A** = Admin, **S** = Staff, **C** = Customer, **Anon** = no login neede
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| POST | `/api/auth/register` | Anon | Customer self-registration. Body: `{ fullName, email, password, phoneNumber? }`. No role field: always `Customer` |
-| POST | `/api/auth/login` | Anon | Returns `{ accessToken, expiresAt, user }` |
+| POST | `/api/auth/register` | Anon | Customer self-registration. Body: `{ fullName, email, password, phoneNumber? }`. No role field: always `Customer`. 201, 400 (validation), 409 (email taken) |
+| POST | `/api/auth/login` | Anon | Body: `{ email, password }`. Returns `{ accessToken, expiresAt, user }`. 401 with one generic message for any failure. **Rate limited:** 5 attempts per minute per IP, then 429 with `Retry-After` |
 | GET | `/api/auth/me` | A, S, C | Current user's profile |
+
+Rules: email is case-insensitive (stored lower case); password 8–128 characters; phone number optional,
+E.164 (`+905551234567`).
+
+Calling a protected endpoint: send `Authorization: Bearer <accessToken>`.
+Every endpoint requires a login unless marked **Anon** (fallback policy). This also means that
+an anonymous request to a URL that does not exist gets 401, not 404.
 
 ## Services
 
