@@ -67,6 +67,24 @@ public class TokenServiceTests
         Assert.Equal(expected, PasswordRules.NormalizeEmail(input));
     }
 
+    [Fact]
+    public void Email_normalization_does_not_depend_on_current_culture()
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            // Under Turkish rules "I".ToLower() is "ı" (dotless), which would break email matching.
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+            Assert.Equal("ı", "I".ToLower()); // proves the culture is really active in this test
+
+            Assert.Equal("ilker@example.com", PasswordRules.NormalizeEmail("ILKER@EXAMPLE.COM"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

@@ -58,8 +58,27 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return new AppDbContext(options);
     }
 
+    /// <summary>
+    /// The test database is created with a non-Turkish default collation on purpose (like the SQL Server
+    /// container in CI). This proves that the migrations themselves give every text column Turkish_CI_AS,
+    /// instead of relying on the server's default.
+    /// </summary>
+    public const string ServerDefaultCollationForTests = "SQL_Latin1_General_CP1_CI_AS";
+
     public async Task InitializeAsync()
     {
+        var builder = new SqlConnectionStringBuilder(ConnectionString);
+        var databaseName = builder.InitialCatalog;
+        builder.InitialCatalog = "master";
+
+        await using (var connection = new SqlConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE DATABASE [{databaseName}] COLLATE {ServerDefaultCollationForTests}";
+            await command.ExecuteNonQueryAsync();
+        }
+
         await using var db = CreateDbContext();
         await db.Database.MigrateAsync();
     }

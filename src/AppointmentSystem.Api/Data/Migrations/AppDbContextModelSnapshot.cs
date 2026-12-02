@@ -44,7 +44,8 @@ namespace AppointmentSystem.Api.Data.Migrations
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(500)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<decimal>("Price")
                         .HasPrecision(10, 2)
@@ -103,7 +104,8 @@ namespace AppointmentSystem.Api.Data.Migrations
 
                     b.Property<string>("Description")
                         .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(500)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
@@ -114,7 +116,8 @@ namespace AppointmentSystem.Api.Data.Migrations
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<decimal>("Price")
                         .HasPrecision(10, 2)
@@ -146,7 +149,8 @@ namespace AppointmentSystem.Api.Data.Migrations
 
                     b.Property<string>("Title")
                         .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<int>("UserId")
                         .HasColumnType("int");
@@ -189,12 +193,14 @@ namespace AppointmentSystem.Api.Data.Migrations
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+                        .HasColumnType("nvarchar(100)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
@@ -202,11 +208,13 @@ namespace AppointmentSystem.Api.Data.Migrations
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(500)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<string>("PhoneNumber")
                         .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                        .HasColumnType("nvarchar(20)")
+                        .UseCollation("Turkish_CI_AS");
 
                     b.Property<byte>("Role")
                         .HasColumnType("tinyint");

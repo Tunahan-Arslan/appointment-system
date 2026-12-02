@@ -1,3 +1,4 @@
+using AppointmentSystem.Api.Data;
 using AppointmentSystem.Api.Domain;
 using AppointmentSystem.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -138,6 +139,49 @@ public class DatabaseSchemaTests(ApiFactory factory)
 
         Assert.Equal("([Status]=(1))", filter);
     }
+
+    [Fact]
+    public async Task Every_text_column_uses_turkish_collation_even_if_database_default_differs()
+    {
+        await using var db = factory.CreateDbContext();
+
+        var databaseDefault = await db.Database
+            .SqlQueryRaw<string>("SELECT CONVERT(nvarchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation')) AS [Value]")
+            .SingleAsync();
+        var columns = await db.Database
+            .SqlQueryRaw<ColumnCollation>("""
+                SELECT t.name AS TableName, c.name AS ColumnName, c.collation_name AS CollationName
+                FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+                WHERE c.collation_name IS NOT NULL AND t.name <> '__EFMigrationsHistory'
+                """)
+            .ToListAsync();
+
+        // The database was deliberately created with another default (see ApiFactory).
+        Assert.Equal(ApiFactory.ServerDefaultCollationForTests, databaseDefault);
+        Assert.NotEmpty(columns);
+        Assert.All(columns, c => Assert.Equal(AppDbContext.Collation, c.CollationName));
+    }
+
+    [Theory]
+    [InlineData("SAÇ KESİMİ", "saç kesimi")]   // Turkish dotted İ / i
+    [InlineData("KIRPIK", "kırpık")]           // Turkish dotless I / ı
+    public async Task Service_names_are_compared_with_turkish_rules(string upper, string lower)
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Services.Add(new Service { Name = $"{lower} {suffix}", DurationMinutes = 30, Price = 100 });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Services.Add(new Service { Name = $"{upper} {suffix}", DurationMinutes = 30, Price = 100 });
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync()); // same name for the unique index
+        }
+    }
+
+    private record ColumnCollation(string TableName, string ColumnName, string CollationName);
 
     private static string Unique(string prefix) => $"{prefix} {Guid.NewGuid():N}";
 

@@ -68,6 +68,26 @@ public class AuthTests(ApiFactory factory)
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
+    [Fact]
+    public async Task Email_with_capital_I_registers_and_logs_in_regardless_of_case()
+    {
+        // "I" is the risky letter: with Turkish culture rules "I".ToLower() would be "ı".
+        var unique = Guid.NewGuid().ToString("N")[..8];
+        var registeredAs = $"ILKER.Ilgaz.{unique}@Example.COM";
+        var client = factory.CreateClient();
+
+        var register = await client.RegisterAsync(registeredAs);
+
+        Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        Assert.Equal($"ilker.ilgaz.{unique}@example.com", (await register.ReadAsAsync<UserResponse>()).Email);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.LoginAsync($"ilker.ilgaz.{unique}@example.com", AuthClientExtensions.DefaultPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.LoginAsync($"ILKER.ILGAZ.{unique}@EXAMPLE.COM", AuthClientExtensions.DefaultPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.RegisterAsync($"ilker.ilgaz.{unique}@example.com")).StatusCode);
+    }
+
     [Theory]
     [InlineData("not-an-email", "Long-enough-1")]
     [InlineData("valid@example.com", "short")]
