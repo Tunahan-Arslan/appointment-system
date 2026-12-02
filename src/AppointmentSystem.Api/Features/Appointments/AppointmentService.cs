@@ -3,6 +3,7 @@ using AppointmentSystem.Api.Common.Errors;
 using AppointmentSystem.Api.Data;
 using AppointmentSystem.Api.Domain;
 using AppointmentSystem.Api.Features.Availability;
+using AppointmentSystem.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace AppointmentSystem.Api.Features.Appointments;
@@ -10,8 +11,10 @@ namespace AppointmentSystem.Api.Features.Appointments;
 /// <summary>
 /// Booking, cancelling and rescheduling. Create and reschedule share one code path
 /// (<see cref="EnsureBookableAsync"/>) that runs while the customer and staff rows are locked.
+/// Each command notifies the customer only after its transaction is committed and the locks are released (D-52).
 /// </summary>
-public class AppointmentService(AppDbContext db, BusinessCalendar calendar, TimeProvider timeProvider)
+public class AppointmentService(
+    AppDbContext db, BusinessCalendar calendar, TimeProvider timeProvider, AppointmentNotifier notifier)
 {
     private DateTime NowUtc => timeProvider.GetUtcNow().UtcDateTime;
 
@@ -85,9 +88,11 @@ public class AppointmentService(AppDbContext db, BusinessCalendar calendar, Time
         };
         db.Appointments.Add(appointment);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct); // releases the row locks
 
-        return await GetAsync(caller, appointment.Id, ct);
+        var booked = await GetAsync(caller, appointment.Id, ct);
+        await notifier.NotifyAsync(AppointmentNotificationKind.Booked, booked, previousStart: null, ct);
+        return booked;
     }
 
     /// <summary>
@@ -100,6 +105,7 @@ public class AppointmentService(AppDbContext db, BusinessCalendar calendar, Time
         var appointment = await VisibleTo(caller).SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw NotFound(id);
         EnsureChangeable(appointment);
 
+        var previousStart = calendar.ToLocal(appointment.StartUtc);
         var targetStaffId = request.StaffId ?? appointment.StaffMemberId;
         var startUtc = request.Start.UtcDateTime;
         var range = new TimeRange(startUtc, startUtc + (appointment.EndUtc - appointment.StartUtc));
@@ -112,9 +118,11 @@ public class AppointmentService(AppDbContext db, BusinessCalendar calendar, Time
         appointment.StartUtc = range.StartUtc;
         appointment.EndUtc = range.EndUtc;
         await SaveWithConcurrencyCheckAsync(ct);
-        await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct); // releases the row locks
 
-        return await GetAsync(caller, id, ct);
+        var moved = await GetAsync(caller, id, ct);
+        await notifier.NotifyAsync(AppointmentNotificationKind.Rescheduled, moved, previousStart, ct);
+        return moved;
     }
 
     /// <summary>
@@ -128,9 +136,11 @@ public class AppointmentService(AppDbContext db, BusinessCalendar calendar, Time
 
         appointment.Status = AppointmentStatus.Cancelled;
         appointment.CancelledAtUtc = NowUtc;
-        await SaveWithConcurrencyCheckAsync(ct);
+        await SaveWithConcurrencyCheckAsync(ct); // its own implicit transaction, committed here
 
-        return await GetAsync(caller, id, ct);
+        var cancelled = await GetAsync(caller, id, ct);
+        await notifier.NotifyAsync(AppointmentNotificationKind.Cancelled, cancelled, previousStart: null, ct);
+        return cancelled;
     }
 
     // ---------- Rules ----------

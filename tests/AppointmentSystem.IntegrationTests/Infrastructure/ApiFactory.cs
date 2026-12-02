@@ -1,11 +1,13 @@
 using System.Security.Cryptography;
 using AppointmentSystem.Api.Data;
+using AppointmentSystem.Api.Notifications;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AppointmentSystem.IntegrationTests.Infrastructure;
 
@@ -32,6 +34,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string AdminEmail { get; } = "admin@test.local";
     public string AdminPassword { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
 
+    /// <summary>Receives the notifications instead of the mock sender (see NotificationTests).</summary>
+    public RecordingNotificationSender Notifications { get; } = new();
+
     /// <summary>High by default so normal tests are not throttled; the rate-limit test lowers it.</summary>
     protected virtual int LoginPermitLimit => 10_000;
 
@@ -52,7 +57,11 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         // Controllers that exist only in the test assembly (see TestOnlyController).
         builder.ConfigureServices(services =>
-            services.AddControllers().AddApplicationPart(typeof(ApiFactory).Assembly));
+        {
+            services.AddControllers().AddApplicationPart(typeof(ApiFactory).Assembly);
+            services.RemoveAll<INotificationSender>();
+            services.AddSingleton<INotificationSender>(Notifications);
+        });
     }
 
     public AppDbContext CreateDbContext()

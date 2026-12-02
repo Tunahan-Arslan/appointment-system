@@ -11,9 +11,9 @@ public static class AuthClientExtensions
     public static string NewEmail() => $"{Guid.NewGuid():N}@example.com";
 
     public static Task<HttpResponseMessage> RegisterAsync(
-        this HttpClient client, string email, string password = DefaultPassword) =>
+        this HttpClient client, string email, string password = DefaultPassword, string? phoneNumber = null) =>
         client.PostAsJsonAsync("/api/auth/register",
-            new RegisterRequest("Test Customer", email, password, PhoneNumber: null));
+            new RegisterRequest("Test Customer", email, password, phoneNumber));
 
     public static Task<HttpResponseMessage> LoginAsync(this HttpClient client, string email, string password) =>
         client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, password));
@@ -28,12 +28,12 @@ public static class AuthClientExtensions
         return client;
     }
 
-    /// <summary>Registers a new customer and returns an authenticated client for it.</summary>
-    public static async Task<HttpClient> CreateCustomerClientAsync(this ApiFactory factory)
+    /// <summary>Registers a new customer (optionally with a phone number) and returns an authenticated client for it.</summary>
+    public static async Task<HttpClient> CreateCustomerClientAsync(this ApiFactory factory, string? phoneNumber = null)
     {
         var client = factory.CreateClient();
         var email = NewEmail();
-        (await client.RegisterAsync(email)).EnsureSuccessStatusCode();
+        (await client.RegisterAsync(email, phoneNumber: phoneNumber)).EnsureSuccessStatusCode();
         return await client.AuthenticateAsync(email, DefaultPassword);
     }
 

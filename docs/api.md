@@ -114,6 +114,8 @@ Example response:
 
 `start` must contain an offset, e.g. `"2030-01-07T10:00:00+03:00"`. Responses show times in the business
 time zone. Booking and rescheduling return **409 Conflict** when the time is no longer free.
+After a successful book, reschedule or cancel the customer is notified in the background (mock WhatsApp
+sender, logs only, D-52). The response never waits for it, and a notification problem never changes it.
 "Own" means the id in the caller's token matches; otherwise the API answers **404**.
 
 **503 Service Unavailable** (with `Retry-After: 1`) means the database could not complete the request in time

@@ -9,8 +9,8 @@
 | 4 | Services, staff, working hours | ✅ Done |
 | 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done |
 | 6 | React frontend | ✅ Done |
-| 7 | Docker Compose, GitHub Actions, README | ✅ Done (awaiting review; Docker only verifiable in CI) |
-| 8 | WhatsApp notification (interface + mock sender) | |
+| 7 | Docker Compose, GitHub Actions, README | ✅ Done (CI green, including the Docker job) |
+| 8 | WhatsApp notification (interface + mock sender) | ✅ Done (awaiting review) |
 
 ## Stage 0: Tool and version check
 
@@ -232,3 +232,22 @@ the shell scripts in the workflow (`bash -n`). The first CI run is the real test
    open <http://localhost:8080>, log in with the `SEED_ADMIN_*` account.
 3. <http://localhost:8080/api/health> → `Healthy`.
 4. Six wrong logins in a minute → the sixth gets the "too many attempts" message.
+
+## Stage 8: Notifications (mock WhatsApp)
+
+- `Notifications/`: `INotificationSender`, `LoggingNotificationSender` (mock, logs only), `NotificationQueue`
+  (bounded in-memory channel), `NotificationDispatcher` (background service), `AppointmentNotifier`,
+  `NotificationText` (Turkish texts), `PhoneMask`.
+- Book, reschedule and cancel notify the customer after the commit (D-52); customer only (D-54).
+- Tests: 11 unit (texts, masking, mock log, dispatcher continues after a failure, full queue) and 5 integration
+  (all three events, sent after commit with locks released, failing sender, no phone number, response does not
+  wait for the sender). The after-commit test was run against a variant that queues before the commit: it failed.
+- Checks: 41 unit + 110 integration tests pass (`dotnet test -c Release`).
+- Stage 7 confirmed: the first CI runs on `main` were green, including the Docker job.
+
+### Try it
+
+1. Start the API, register a customer **with** a phone number, book, reschedule and cancel an appointment.
+2. In the API console: three lines `[MOCK WhatsApp, not sent] ...` with Turkish texts and `+**********xx`.
+3. Register a customer **without** a phone number and do the same: everything works, no `[MOCK WhatsApp` lines.
+4. With Docker: `docker compose logs api` shows the same lines.

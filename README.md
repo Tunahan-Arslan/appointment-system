@@ -15,6 +15,7 @@ in Turkish; code, comments and documentation are in English.
 - [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Preventing double bookings](#preventing-double-bookings)
+- [Notifications (mock WhatsApp)](#notifications-mock-whatsapp)
 - [Run with Docker](#run-with-docker)
 - [Local development](#local-development)
 - [Tests and CI](#tests-and-ci)
@@ -37,6 +38,8 @@ in Turkish; code, comments and documentation are in English.
 - JWT authentication with roles; endpoints require a login unless they are explicitly public.
 - Login rate limit per client IP that also works correctly behind the reverse proxy.
 - Clear error responses (RFC 9457 ProblemDetails), translated to Turkish in the UI.
+- Customer notifications when an appointment is booked, rescheduled or cancelled. **The WhatsApp sender is a
+  mock: no message is ever sent, it is only written to the log** (see below).
 
 ## Screenshots
 
@@ -140,6 +143,35 @@ Why this way (alternatives in [D-07](docs/decisions.md#d-07-prevent-double-booki
 The concurrency tests start up to 25 requests at the same moment against a real SQL Server. With the
 lock removed they fail (for example 12 of 25 bookings for the same slot succeeded); with it, exactly one
 wins. See [D-38](docs/decisions.md#d-38-concurrency-is-proven-by-tests-that-fail-without-the-lock).
+
+## Notifications (mock WhatsApp)
+
+> **No real messages are sent.** The only notification sender in this repository is a mock that writes the
+> message to the API log. There is no WhatsApp account, phone number or access token anywhere in the project.
+
+When an appointment is booked, rescheduled or cancelled (by anyone: customer, staff or admin), the customer
+gets a Turkish message if they have a phone number, for example:
+
+```
+[MOCK WhatsApp, not sent] Booked for appointment 42 to +**********67: Merhaba Ayşe Yılmaz, randevunuz
+oluşturuldu: Saç kesimi, Ali Kaya, 10 Aralık 2026 Perşembe 10:00.
+```
+
+How it works:
+
+1. The booking transaction commits first; this also releases the row locks.
+2. Only then is the message put into an in-memory queue. The HTTP response does not wait for it.
+3. A background service takes messages from the queue and calls `INotificationSender`. A failing or slow
+   sender is logged and skipped (10 s timeout); the appointment is never affected.
+4. Customers without a phone number get no message; everything else works as usual.
+5. Logs never contain a full phone number, only the last two digits (`+**********67`).
+
+Limitations: messages still in the queue are lost if the API stops, and failed sends are not retried. A
+transactional outbox table would fix both and is the next step if notifications become critical.
+
+A real implementation would add a second `INotificationSender` that calls the **official WhatsApp Business
+Platform (Cloud API)** with pre-approved message templates, with its token in user-secrets / `.env`. It is
+deliberately not included. Details: [D-52 – D-54](docs/decisions.md#d-52-notifications-are-queued-after-the-commit-and-sent-in-the-background).
 
 ## Run with Docker
 
@@ -280,8 +312,8 @@ dotnet test
 
 | Project | What it covers |
 |---|---|
-| `tests/AppointmentSystem.UnitTests` | Slot calculation, overlap rules, working hours validation, time zones, tokens |
-| `tests/AppointmentSystem.IntegrationTests` | The real API in memory against a real SQL Server: auth and roles, every endpoint, migrations and collation, concurrency (parallel bookings), lock timeouts, login rate limit, forwarded headers behind a proxy |
+| `tests/AppointmentSystem.UnitTests` | Slot calculation, overlap rules, working hours validation, time zones, tokens, notification texts and phone masking |
+| `tests/AppointmentSystem.IntegrationTests` | The real API in memory against a real SQL Server: auth and roles, every endpoint, migrations and collation, concurrency (parallel bookings), lock timeouts, login rate limit, forwarded headers behind a proxy, notifications (sent after commit, failures and missing phone numbers do not affect bookings) |
 
 Integration tests create a temporary database `AppointmentSystem_Tests_<guid>` on the local default
 instance (`.`) with Windows authentication and drop it afterwards. To use another server, set the

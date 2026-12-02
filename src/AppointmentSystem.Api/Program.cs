@@ -7,6 +7,7 @@ using AppointmentSystem.Api.Features.Appointments;
 using AppointmentSystem.Api.Features.Auth;
 using AppointmentSystem.Api.Features.Services;
 using AppointmentSystem.Api.Features.Staff;
+using AppointmentSystem.Api.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -28,6 +29,7 @@ BusinessCalendar.AddBusinessCalendar(builder.Services);
 builder.Services.AddScoped<ServiceCatalog>();
 builder.Services.AddScoped<StaffDirectory>();
 builder.Services.AddScoped<AppointmentService>();
+builder.Services.AddNotifications(); // mock WhatsApp sender by default (D-53)
 
 builder.Services.AddControllers()
     // Enums as names in JSON ("Monday" instead of 1). Numbers are still accepted as input.

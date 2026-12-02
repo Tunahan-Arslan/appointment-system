@@ -56,6 +56,9 @@ New decisions are appended at the end of each stage.
 | D-49 | 7 | nginx as the single entry point; forwarded headers only from that proxy |
 | D-50 | 7 | CI: three jobs; Docker is validated only in CI; SQL password generated per run |
 | D-51 | 7 | `GET /api/health` with a database check, built-in health checks |
+| D-52 | 8 | Notifications are queued after the commit and sent in the background |
+| D-53 | 8 | Mock WhatsApp sender only; a real one must use the official Cloud API |
+| D-54 | 8 | Notification contents, recipient and phone masking |
 
 ---
 
@@ -519,3 +522,41 @@ New decisions are appended at the end of each stage.
 - **Why:** one request proves the whole chain nginx → API → SQL Server; no extra NuGet package.
 - **Not done:** no Docker `HEALTHCHECK` for the API container, because the ASP.NET runtime image has no curl/wget;
   CI polls the endpoint instead. Installing curl only for that was rejected (bigger image, more to patch).
+
+### D-52 Notifications are queued after the commit and sent in the background
+- **Chosen (by the product owner, stage 8):** after `CommitAsync` (which releases the customer and staff row locks)
+  `AppointmentService` calls `AppointmentNotifier`. It reads the customer's phone number and writes a message to a
+  bounded in-memory `Channel` (1000 messages). `NotificationDispatcher`, a `BackgroundService`, sends them one at a
+  time with a 10 s timeout and logs failures.
+- **Why:** sending inside the transaction would hold the locks during a network call (every other booking for that
+  staff member waits) and could announce an appointment that is then rolled back. Sending inline after the commit
+  is correct but makes the user wait for WhatsApp. The queue keeps the response fast and isolates failures.
+- **Guarantees, each tested:** the sender sees the committed row and can take both row locks (test fails when the
+  message is queued before the commit); a throwing sender does not change the 201/200 and the next message still
+  goes out; a customer without a phone number books, reschedules and cancels normally; the response arrives while
+  the sender is still blocked. `AppointmentNotifier` throws if it is ever called inside a transaction.
+- **Rejected:** a transactional outbox table (no lost messages, retries; but a new table, migration and polling
+  worker: more than a mock needs); sending inline after the commit (slow sender = slow booking).
+- **Limitations:** messages in the queue are lost when the API stops; no retry; one API instance only. If messages
+  become important (reminders, payments), the outbox is the next step.
+
+### D-53 Mock WhatsApp sender only; a real one must use the official Cloud API
+- **Chosen:** `INotificationSender` with one implementation, `LoggingNotificationSender`, registered by default. It
+  sends nothing and logs `[MOCK WhatsApp, not sent] ...`. The README says so in its own section.
+- **Real sender (not built):** only the official WhatsApp Business Platform (Cloud API). Business-initiated messages
+  need pre-approved templates, so the sender would map `AppointmentNotificationKind` to a template and pass the names
+  and time as parameters. The token would come from user-secrets / `.env`, like the JWT key.
+- **Rejected:** unofficial WhatsApp Web libraries (against WhatsApp's terms, accounts get banned); using a real
+  account or key in this project (product owner's rule).
+
+### D-54 Notification contents, recipient and phone masking
+- **Recipient (product owner's choice):** the customer only, whoever made the change (customer, staff, admin).
+  No phone number → no message, nothing else changes.
+- **Content:** Turkish text with service, staff member and time in the business time zone; reschedule also shows
+  the previous time. Month and day names are spelled out in code (`NotificationText`), so the text does not depend
+  on the server's culture data.
+- **Masking:** logs contain `+**********67` (last two digits); numbers shorter than 8 digits are hidden fully. The
+  queue item holds the full number because the sender needs it; it is never logged. Unit tests check the mock's and
+  the dispatcher's log output for the full number.
+- **Note:** the logged text contains the customer's name. Acceptable for a development log; a production setup
+  would log only the kind and the appointment id.

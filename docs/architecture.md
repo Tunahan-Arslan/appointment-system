@@ -15,7 +15,7 @@ Related documents:
 flowchart LR
     Browser["React + TypeScript SPA (Vite)"] -- "HTTPS / JSON + JWT" --> Api["ASP.NET Core Web API (.NET 10)"]
     Api -- "EF Core" --> Db[("SQL Server")]
-    Api -- "INotificationSender" --> Notify["Mock sender (later: WhatsApp Business API)"]
+    Api -- "queue → INotificationSender" --> Notify["Mock WhatsApp sender (logs only)"]
 ```
 
 - **Frontend** is a single-page application. It only talks to the API.
@@ -37,7 +37,7 @@ appointment-system/
 │       │   ├── Staff/                  # Staff, staff services, working hours
 │       │   ├── Availability/
 │       │   └── Appointments/
-│       ├── Notifications/              # INotificationSender + mock implementation
+│       ├── Notifications/              # INotificationSender, mock sender, queue + background dispatcher
 │       ├── Common/                     # Error handling, reverse proxy, health check, shared helpers
 │       ├── Dockerfile                  # API image (build context: repository root)
 │       └── Program.cs
@@ -265,9 +265,24 @@ All errors use the standard **ProblemDetails** format (RFC 9457):
 
 ### Notifications
 
-Business code depends only on an `INotificationSender` interface. A mock implementation
-logs the message. A real WhatsApp implementation (official WhatsApp Business Cloud API only)
-can be added later without touching the booking logic.
+The customer is notified when an appointment is booked, rescheduled or cancelled (D-52 – D-54).
+
+```
+AppointmentService ── commit (locks released) ──► AppointmentNotifier ──► NotificationQueue (in memory)
+                                                    reads the phone,                 │
+                                                    skips if there is none           ▼
+                                               NotificationDispatcher (BackgroundService, one at a time,
+                                               10 s timeout, errors logged) ──► INotificationSender
+                                                                                 └ LoggingNotificationSender (mock)
+```
+
+- `AppointmentNotifier` runs after the commit and refuses to run inside a transaction. It never throws for
+  expected problems (no phone number, full queue, database error while reading the phone).
+- The request only writes to the queue; it never waits for a send.
+- `LoggingNotificationSender` is the default and only sender: it sends nothing and logs the Turkish text with the
+  phone number masked (`PhoneMask`). A real sender would use the official WhatsApp Business Platform (Cloud API)
+  with message templates; none is included and no account or token is used.
+- Messages in the queue are lost when the API stops; failed sends are not retried (an outbox table would add both).
 
 ### Configuration and secrets
 
