@@ -191,8 +191,48 @@ COMMIT;                                                               -- locks r
 - The lock order is fixed (customer, then staff). Every transaction waits in the same order,
   so two transactions cannot each hold the lock the other one needs (no deadlock cycle).
 
-This is verified by an integration test that sends many parallel booking requests for
-the same slot against real SQL Server and asserts that exactly one succeeds.
+Implementation: `Data/RowLocks.cs` (the two `SELECT ... WITH (UPDLOCK, ROWLOCK)` statements, which refuse
+to run outside a transaction) and `Features/Appointments/AppointmentService.cs`. All checks (staff active,
+offers the service, working hours, overlaps) run **after** the locks are taken, so they read the latest
+committed data.
+
+**Other writers use the same staff lock.** Deactivating a staff member (D-35) and changing working hours
+(D-36) also lock the staff row before they check "are there upcoming appointments / do they still fit?".
+Otherwise a booking could slip in between their check and their save:
+
+```
+Without the shared lock                     With the shared lock
+admin:   check → no appointments            admin:   LOCK staff → check → save → COMMIT
+booking: check → staff active → INSERT      booking: LOCK staff (waits) ............ → staff inactive → 400
+admin:   save IsActive = false
+result:  inactive staff with an appointment result:  consistent
+```
+
+**Cancel takes no row lock:** freeing a slot can never cause a double booking. A parallel cancel and
+reschedule of the *same* appointment is caught by its `rowversion` (optimistic concurrency) → 409.
+
+**Deadlocks and timeouts.** If a transaction waits for a lock longer than the command timeout (30 s by
+default), SQL Client throws a timeout (error -2). If SQL Server detects a deadlock it rolls back one of the
+transactions (error 1205, "deadlock victim"). In both cases nothing was saved, and `AppExceptionHandler`
+returns **503 Service Unavailable** with `Retry-After: 1` and a ProblemDetails body, instead of a 500.
+The fixed lock order (customer → staff, and the admin operations lock only the staff row) means our own
+transactions cannot form a deadlock cycle; 503 is the safety net. The API does not retry by itself.
+
+**Tests** (`ConcurrencyTests`, `LockTimeoutTests`), all against real SQL Server:
+
+| Test | Expectation |
+|---|---|
+| 25 parallel requests for the same slot | exactly 1 × 201, 24 × 409, one row in the database |
+| 25 parallel overlapping requests with different start times | exactly 1 × 201 |
+| One customer, 8 staff members, same time, in parallel | exactly 1 × 201 |
+| Deactivation racing with 6 bookings, 16 rounds | never "inactive staff with upcoming appointments" |
+| Working-hours change racing with 6 bookings, 16 rounds | never "appointment outside the saved hours" |
+| Staff lock held by another transaction, 2 s command timeout | 503 + `Retry-After`, nothing saved, retry → 201 |
+
+The race tests release all requests at once from a gate and start the admin operation 0–7.5 ms later in
+each round, so that both orders really happen. With the lock hints removed, all six tests fail
+(e.g. 12 of 25 bookings for the same slot succeeded).
+
 Alternatives (unique index, serializable isolation, optimistic concurrency, slot table)
 and why they were not chosen are in decision D-07.
 

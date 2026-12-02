@@ -35,12 +35,15 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>High by default so normal tests are not throttled; the rate-limit test lowers it.</summary>
     protected virtual int LoginPermitLimit => 10_000;
 
+    /// <summary>Connection string the API uses. The timeout test overrides it with a short command timeout.</summary>
+    protected virtual string ApiConnectionString => ConnectionString;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // Added last, so it wins over appsettings and user-secrets: tests never touch the dev database.
         builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ConnectionStrings:AppointmentSystem"] = ConnectionString,
+            ["ConnectionStrings:AppointmentSystem"] = ApiConnectionString,
             ["Jwt:SigningKey"] = JwtSigningKey,
             ["SeedAdmin:Email"] = AdminEmail,
             ["SeedAdmin:Password"] = AdminPassword,

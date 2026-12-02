@@ -39,6 +39,11 @@ New decisions are appended at the end of each stage.
 | D-32 | 4 | Staff accounts only through the admin endpoint |
 | D-33 | 4 | Public staff data without contact details; 403 for another staff member's schedule |
 | D-34 | 4 | Enums as names in JSON |
+| D-35 | 5 | Staff with upcoming appointments cannot be deactivated; services can (completes D-30) |
+| D-36 | 5 | Working-hours change refused if appointments would fall outside (completes D-31) |
+| D-37 | 5 | Deadlock / lock timeout → 503 + Retry-After, no automatic retry |
+| D-38 | 5 | Concurrency is proven by tests that fail without the lock |
+| D-39 | 5 | Business time zone and slot grid from configuration |
 
 ---
 
@@ -317,3 +322,59 @@ New decisions are appended at the end of each stage.
 - **Chosen:** `JsonStringEnumConverter` globally: `"Monday"`, `"Scheduled"` instead of `1`, `1`. Numbers are still accepted.
 - **Why:** readable in Swagger and in the frontend, and not tied to the numeric values.
   (`DayOfWeek` numbers start at Sunday = 0, which is a classic source of bugs.)
+
+### D-35 Staff with upcoming appointments cannot be deactivated; services can (completes D-30)
+- **Chosen (by the product owner, stage 5):**
+  - Staff: `DELETE` / `PUT isActive=false` returns **409** with the number of scheduled appointments that have
+    not ended yet. The admin cancels or reschedules them first.
+  - Service: deactivation is always allowed. No new bookings, but existing appointments still happen, because
+    their duration and price are stored on the appointment (D-18).
+- **Concurrency:** the check and the change run in one transaction holding the **same staff row lock as booking**.
+  Without it, a booking could be inserted between "no appointments found" and "IsActive = false".
+- **Rejected:** deactivate and auto-cancel (the customer loses an appointment without asking; also needs
+  notifications). Deactivate and leave appointments (an inactive staff member who cannot log in would still have
+  appointments). Blocking service deactivation too (stricter than needed; the service is still delivered as agreed).
+
+### D-36 Working-hours change refused if appointments would fall outside (completes D-31)
+- **Chosen (by the product owner, stage 5):** `PUT /api/staff/{id}/working-hours` returns **409** if any scheduled
+  appointment that has not ended would no longer fit completely inside the new schedule; the response lists up to 10
+  of them (`#id yyyy-MM-dd HH:mm`). The old schedule stays unchanged.
+- **Concurrency:** same staff row lock as booking, so a booking cannot be added between the check and the save.
+- Existing appointments are only checked for "inside the hours", not for the slot grid: moving the shift start from
+  09:00 to 09:10 does not invalidate a 09:30 appointment.
+- **Rejected:** allow and warn (inconsistent data). Allow and auto-cancel (too harsh for customers).
+
+### D-37 Deadlock / lock timeout → 503 + Retry-After, no automatic retry
+- **What can happen:** a request waits for a row lock longer than the command timeout (SqlClient error -2),
+  waits longer than a `LOCK_TIMEOUT` (1222), or SQL Server picks it as a deadlock victim (1205). In all three cases the
+  statement or transaction was rolled back and nothing was saved.
+- **Chosen:** `AppExceptionHandler` maps these errors (searching the exception chain, because EF wraps them) to
+  **503** with `Retry-After: 1` and a ProblemDetails body, and logs a warning. All other unexpected errors stay 500.
+- **Why 503:** it is a temporary server-side condition, not a client error (4xx) and not a bug (500). The client
+  can safely retry.
+- **Rejected:** EF's `EnableRetryOnFailure` (would require wrapping every explicit transaction in an execution strategy;
+  more code to explain, and retrying a booking silently could hide real contention). 409 (would tell the user the slot
+  is taken, which may not be true).
+- **Deadlock prevention:** fixed lock order customer → staff for bookings; admin operations lock only the staff row.
+  No code path locks staff and then a user, so no cycle is possible between our transactions.
+- **Tested:** `LockTimeoutTests` holds the staff lock from a separate connection while the API (2 s command timeout)
+  tries to book → 503 + `Retry-After`; after the lock is released the same booking succeeds.
+  A deadlock is not reproduced in tests because our lock order prevents it.
+
+### D-38 Concurrency is proven by tests that fail without the lock
+- **Chosen:** parallel HTTP requests released together from a gate (`TaskCompletionSource`), against real SQL Server,
+  asserting both status codes and the final database state. Race tests with admin operations run 16 rounds and start
+  the admin request 0–7.5 ms later in each round (busy wait, because `Task.Delay` has ~15 ms resolution on Windows).
+- **Why the delay:** without it the admin request (less work before the lock) always won, so the race never really
+  happened and the test would have passed even without the lock. With the delay, both orders occur.
+- **Verified (stage 5):** with `WITH (UPDLOCK, ROWLOCK)` temporarily removed, all six concurrency tests failed
+  (for example 12 of 25 parallel bookings for the same slot succeeded; an inactive staff member kept 6 appointments).
+  With the lock restored, the concurrency tests passed 5 runs in a row.
+- **Limitation:** a passing race test is evidence, not proof; timing differs per machine. The tests that check the
+  invariant ("never inactive staff with appointments") are written so they can only fail, never pass by luck in the wrong direction.
+
+### D-39 Business time zone and slot grid from configuration
+- **Chosen:** `Business:TimeZone` (default `Europe/Istanbul`) and `Business:SlotIntervalMinutes` (default 15), validated at
+  startup (known time zone id, multiple of 5). Slot and time-rule logic is a pure static class (`SlotCalculator`) with
+  unit tests; the API converts with `TimeZoneInfo` and returns `DateTimeOffset` values with the local offset.
+- **Rejected:** hard-coded +03:00 (wrong as soon as a business in another zone, or a zone with daylight saving, uses it).

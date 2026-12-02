@@ -67,7 +67,9 @@ Changing the schedule does not move or cancel existing appointments.
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| GET | `/api/availability?staffId=&serviceId=&date=YYYY-MM-DD` | Anon | Free start times for that local date |
+| GET | `/api/availability?staffId=&serviceId=&date=YYYY-MM-DD` | Anon | Free start times for that local date. 404 if the service is inactive or the staff member is inactive / does not offer it |
+
+The result is a snapshot: a slot shown here can be taken by someone else before you book; booking then returns 409.
 
 Example response:
 
@@ -88,12 +90,23 @@ Example response:
 |---|---|---|---|
 | GET | `/api/appointments?from=&to=&staffId=` | A, S, C | List. Customer: own. Staff: own. Admin: all |
 | GET | `/api/appointments/{id}` | A, S, C | One appointment (same visibility as above, otherwise 404) |
-| POST | `/api/appointments` | C, A | Book. Body: `{ staffId, serviceId, start, notes?, customerId? }` (`customerId` only for admin) |
-| POST | `/api/appointments/{id}/cancel` | A, S (own), C (own) | Cancel a scheduled future appointment |
-| POST | `/api/appointments/{id}/reschedule` | A, C (own) | Move to a new start time, optionally to another staff member. Body: `{ start, staffId? }` |
+| POST | `/api/appointments` | C, A | Book. Body: `{ staffId, serviceId, start, notes?, customerId? }`. `customerId` is required for admins and ignored for customers. 201 / 400 / 409 / 503 |
+| POST | `/api/appointments/{id}/cancel` | A, S (own), C (own) | Cancel a scheduled future appointment. 200 / 400 (started) / 404 / 409 (already cancelled) |
+| POST | `/api/appointments/{id}/reschedule` | A, C (own) | Move to a new start time, optionally to another staff member. Body: `{ start, staffId? }`. 200 / 400 / 404 / 409 / 503 |
 
-Booking and rescheduling return **409 Conflict** when the time is no longer free.
+`start` must contain an offset, e.g. `"2030-01-07T10:00:00+03:00"`. Responses show times in the business
+time zone. Booking and rescheduling return **409 Conflict** when the time is no longer free.
 "Own" means the id in the caller's token matches; otherwise the API answers **404**.
+
+**503 Service Unavailable** (with `Retry-After: 1`) means the database could not complete the request in time
+(lock wait timeout or deadlock). Nothing was saved; the same request can be sent again.
+
+Related rules on other endpoints (decisions D-35, D-36):
+
+- `DELETE /api/staff/{id}` (and `PUT` with `isActive: false`) → **409** while the staff member has scheduled
+  appointments that have not ended yet. Deactivating a service is always allowed; its appointments stay.
+- `PUT /api/staff/{id}/working-hours` → **409** if an upcoming appointment would fall outside the new hours;
+  the response lists them.
 
 ### Booking rules
 

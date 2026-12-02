@@ -6,9 +6,9 @@
 | 1 | Architecture and database design | ✅ Done |
 | 2 | Backend skeleton, database, migrations | ✅ Done |
 | 3 | Authentication and roles | ✅ Done |
-| 4 | Services, staff, working hours | ✅ Done (awaiting review) |
-| 5 | Appointment logic, double-booking prevention, concurrency test | ⏳ Next |
-| 6 | React frontend | |
+| 4 | Services, staff, working hours | ✅ Done |
+| 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done (awaiting review) |
+| 6 | React frontend | ⏳ Next |
 | 7 | Docker Compose, GitHub Actions, README | |
 | 8 | WhatsApp notification (interface + mock sender) | |
 
@@ -117,3 +117,28 @@ dotnet user-secrets set "SeedAdmin:Password" "<admin-password-min-8-chars>" --pr
 8. Log in as admin again → `DELETE /api/staff/{id}` → 204; the staff member disappears from `GET /api/staff`
    and can no longer log in; `GET /api/staff?includeInactive=true` (as admin) still shows them.
    `DELETE /api/services/{id}` works the same way.
+
+## Stage 5: Appointments, double-booking prevention, concurrency
+
+- `GET /api/availability`, `GET/POST /api/appointments`, `POST /api/appointments/{id}/cancel|reschedule`.
+- Booking and reschedule share one code path under row locks (customer → staff); D-07, D-12, D-13.
+- D-30/D-31 resolved: staff with upcoming appointments cannot be deactivated (409); working hours cannot be
+  changed if appointments would fall outside (409). Both use the same staff lock as booking (D-35, D-36).
+- Deadlock / lock timeout → 503 + `Retry-After` (D-37).
+- `Business:TimeZone` and `Business:SlotIntervalMinutes` settings (D-39).
+- Tests: 30 unit + 93 integration, all passing. Concurrency tests passed 5 runs in a row; with the lock hints
+  temporarily removed all 6 concurrency tests failed (D-38).
+
+### Try it in Swagger (in this order)
+
+Prerequisite from stage 4: a service, a staff member offering it, and working hours.
+
+1. As a customer (`POST /api/auth/register`, then login → **Authorize**):
+   `GET /api/availability?staffId=..&serviceId=..&date=YYYY-MM-DD` → pick a slot's `start`.
+2. `POST /api/appointments` with `{ "staffId": .., "serviceId": .., "start": "<slot start>" }` → 201.
+   Send it again → 409. Try `start` 7 minutes later → 400 (off grid).
+3. `GET /api/availability` again → the slot and overlapping ones are gone.
+4. `POST /api/appointments/{id}/reschedule` with a new `start` → 200; `POST .../cancel` → 200; cancel again → 409.
+5. Register a second customer, **Authorize** with their token: `GET /api/appointments/{id}` of the first customer → 404.
+6. As admin: book for a customer (`customerId` required), then try `DELETE /api/staff/{id}` → 409;
+   `PUT /api/staff/{id}/working-hours` that excludes the appointment → 409 with the list.

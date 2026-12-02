@@ -3,13 +3,15 @@ using AppointmentSystem.Api.Common.Errors;
 using AppointmentSystem.Api.Data;
 using AppointmentSystem.Api.Domain;
 using AppointmentSystem.Api.Features.Auth;
+using AppointmentSystem.Api.Features.Availability;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace AppointmentSystem.Api.Features.Staff;
 
 /// <summary>Business logic for staff members, the services they offer and their working hours.</summary>
-public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHasher, TimeProvider timeProvider)
+public class StaffDirectory(
+    AppDbContext db, IPasswordHasher<User> passwordHasher, TimeProvider timeProvider, BusinessCalendar calendar)
 {
     // ---------- Staff ----------
 
@@ -68,16 +70,24 @@ public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHashe
         return await GetAsync(staff.Id, includeInactive: true, ct);
     }
 
+    /// <summary>Setting IsActive to false runs the same check as <see cref="DeactivateAsync"/>.</summary>
     public async Task<StaffResponse> UpdateAsync(int id, UpdateStaffRequest request, CancellationToken ct)
     {
-        var staff = await db.StaffMembers.Include(s => s.User).SingleOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw NotFound(id);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var staff = await LockAndLoadAsync(id, ct);
+            if (staff.IsActive && !request.IsActive)
+            {
+                await EnsureNoUpcomingAppointmentsAsync(id, ct);
+            }
 
-        staff.User.FullName = request.FullName.Trim();
-        staff.User.PhoneNumber = request.PhoneNumber;
-        staff.Title = request.Title?.Trim();
-        SetActive(staff, request.IsActive);
-        await db.SaveChangesAsync(ct);
+            staff.User.FullName = request.FullName.Trim();
+            staff.User.PhoneNumber = request.PhoneNumber;
+            staff.Title = request.Title?.Trim();
+            SetActive(staff, request.IsActive);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
 
         return await GetAsync(id, includeInactive: true, ct);
     }
@@ -85,15 +95,52 @@ public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHashe
     /// <summary>
     /// Soft delete. The staff member disappears from public lists, cannot be booked and cannot log in.
     /// Rows, working hours and appointment history are kept. Idempotent.
+    /// Refused (409) while the staff member has upcoming scheduled appointments (D-30).
     /// </summary>
     public async Task DeactivateAsync(int id, CancellationToken ct)
     {
-        var staff = await db.StaffMembers.Include(s => s.User).SingleOrDefaultAsync(s => s.Id == id, ct)
-            ?? throw NotFound(id);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var staff = await LockAndLoadAsync(id, ct);
+        if (staff.IsActive)
+        {
+            await EnsureNoUpcomingAppointmentsAsync(id, ct);
+        }
 
         SetActive(staff, false);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
+
+    /// <summary>
+    /// Takes the same staff row lock as booking (see RowLocks). While we hold it, no booking for this
+    /// staff member can run its checks, so "check, then change" cannot be interleaved with a new appointment.
+    /// </summary>
+    private async Task<StaffMember> LockAndLoadAsync(int id, CancellationToken ct)
+    {
+        if (!await db.LockStaffAsync(id, ct))
+        {
+            throw NotFound(id);
+        }
+
+        return await db.StaffMembers.Include(s => s.User).SingleAsync(s => s.Id == id, ct);
+    }
+
+    private async Task EnsureNoUpcomingAppointmentsAsync(int staffId, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var count = await UpcomingAppointments(staffId, now).CountAsync(ct);
+        if (count > 0)
+        {
+            throw new ConflictException(
+                "Staff member has upcoming appointments.",
+                $"{count} scheduled appointment(s) have not ended yet. Cancel or reschedule them before deactivating.");
+        }
+    }
+
+    /// <summary>Scheduled appointments that have not ended yet (an ongoing one counts too).</summary>
+    private IQueryable<Appointment> UpcomingAppointments(int staffId, DateTime nowUtc) =>
+        db.Appointments.Where(a =>
+            a.StaffMemberId == staffId && a.Status == AppointmentStatus.Scheduled && a.EndUtc > nowUtc);
 
     // ---------- Services offered ----------
 
@@ -143,7 +190,8 @@ public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHashe
 
     /// <summary>
     /// Replaces the whole weekly schedule in one transaction.
-    /// Existing appointments are not changed, even if they now fall outside the new hours.
+    /// Refused (409) if an upcoming scheduled appointment would fall outside the new hours (D-31);
+    /// the check runs under the same staff row lock as booking.
     /// </summary>
     public async Task<List<WorkingHoursResponse>> SetWorkingHoursAsync(
         int staffId, SetWorkingHoursRequest request, CancellationToken ct)
@@ -154,9 +202,14 @@ public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHashe
             throw new BusinessRuleException("Invalid working hours.", string.Join(" ", errors));
         }
 
-        await EnsureExistsAsync(staffId, ct);
-
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.LockStaffAsync(staffId, ct))
+        {
+            throw NotFound(staffId);
+        }
+
+        await EnsureAppointmentsFitAsync(staffId, request.Days, ct);
+
         await db.WorkingHours.Where(w => w.StaffMemberId == staffId).ExecuteDeleteAsync(ct);
         db.WorkingHours.AddRange(request.Days.Select(d => new WorkingHours
         {
@@ -178,6 +231,29 @@ public class StaffDirectory(AppDbContext db, IPasswordHasher<User> passwordHashe
 
         await transaction.CommitAsync(ct);
         return await GetWorkingHoursAsync(staffId, ct);
+    }
+
+    private async Task EnsureAppointmentsFitAsync(int staffId, List<WorkingDayRequest> days, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var upcoming = await UpcomingAppointments(staffId, now)
+            .OrderBy(a => a.StartUtc)
+            .Select(a => new { a.Id, a.StartUtc, a.EndUtc })
+            .ToListAsync(ct);
+
+        var week = days.ToDictionary(d => d.DayOfWeek, d => new ShiftHours(d.StartTime, d.EndTime));
+        var outside = upcoming
+            .Where(a => !SlotCalculator.FitsInWorkingHours(new TimeRange(a.StartUtc, a.EndUtc), week, calendar.TimeZone))
+            .ToList();
+
+        if (outside.Count > 0)
+        {
+            var examples = outside.Take(10).Select(a => $"#{a.Id} {calendar.ToLocal(a.StartUtc):yyyy-MM-dd HH:mm}");
+            throw new ConflictException(
+                "Upcoming appointments fall outside the new working hours.",
+                $"{outside.Count} appointment(s) would be outside the new schedule: {string.Join(", ", examples)}. " +
+                "Reschedule or cancel them first.");
+        }
     }
 
     /// <summary>True if the given user is the staff member with this id (staff may edit their own hours).</summary>

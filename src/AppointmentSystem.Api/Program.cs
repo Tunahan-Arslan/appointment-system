@@ -2,6 +2,8 @@ using AppointmentSystem.Api.Common.Errors;
 using AppointmentSystem.Api.Common.OpenApi;
 using AppointmentSystem.Api.Data;
 using System.Text.Json.Serialization;
+using AppointmentSystem.Api.Common;
+using AppointmentSystem.Api.Features.Appointments;
 using AppointmentSystem.Api.Features.Auth;
 using AppointmentSystem.Api.Features.Services;
 using AppointmentSystem.Api.Features.Staff;
@@ -22,8 +24,10 @@ builder.Services.AddDbContext<AppDbContext>((serviceProvider, options) =>
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAuthFeature();
+BusinessCalendar.AddBusinessCalendar(builder.Services);
 builder.Services.AddScoped<ServiceCatalog>();
 builder.Services.AddScoped<StaffDirectory>();
+builder.Services.AddScoped<AppointmentService>();
 
 builder.Services.AddControllers()
     // Enums as names in JSON ("Monday" instead of 1). Numbers are still accepted as input.
