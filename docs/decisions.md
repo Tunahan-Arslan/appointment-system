@@ -16,6 +16,17 @@ New decisions are appended at the end of each stage.
 | D-09 | 1 | Controllers instead of Minimal APIs |
 | D-10 | 1 | int identity keys |
 | D-11 | 1 | Pinned tool versions (`dotnet-tools.json`, `.nvmrc`) |
+| D-12 | 1 (review) | Reschedule shares the booking code; may change staff member |
+| D-13 | 1 (review) | A customer cannot have two overlapping appointments |
+| D-14 | 1 (review) | Half-open intervals; cancelled appointments are ignored |
+| D-15 | 1 (review) | Others' appointments return 404, ownership from the token |
+| D-16 | 1 (review) | No role on registration; first admin seeded from configuration |
+| D-17 | 1 (review) | Bookings must be in the future, inside working hours and on the slot grid |
+| D-18 | 1 (review) | Duration and price snapshot on the appointment |
+| D-19 | 2 | Built-in OpenAPI document + Swagger UI only |
+| D-20 | 2 | Database rules also enforced with check constraints |
+| D-21 | 2 | One throw-away database per integration test run |
+| D-22 | 2 | No HTTPS redirection inside the API |
 
 ---
 
@@ -59,8 +70,9 @@ New decisions are appended at the end of each stage.
   `datetimeoffset` columns (an offset is not a time zone, it does not help with working hours).
 
 ### D-07 Prevent double booking with a per-staff row lock
-- **Chosen:** in a transaction, `SELECT ... FROM Staff WITH (UPDLOCK, ROWLOCK) WHERE Id = @staffId`,
-  then check overlap, then insert. Same for reschedule.
+- **Chosen:** in a transaction, lock the customer's `Users` row and then the target `Staff` row with
+  `WITH (UPDLOCK, ROWLOCK)`, then check overlap, then insert. Same for reschedule.
+  The fixed lock order (customer → staff) prevents deadlock cycles (see D-13).
 - **Why:** it serialises bookings per staff member only, so it is correct under concurrency,
   simple to explain and does not slow down other staff members.
 - **Rejected:**
@@ -90,3 +102,90 @@ New decisions are appended at the end of each stage.
 ### D-11 Pinned tool versions
 - **Chosen:** `dotnet-tools.json` local manifest (dotnet-ef 10.0.15) and `.nvmrc` (Node 26.14.0).
 - **Why:** everyone (and CI) uses the same versions. Run `dotnet tool restore` and `nvm use`.
+
+### D-12 Reschedule shares the booking code; may change staff member
+- **Chosen:** create and reschedule call the same validation + lock + overlap check. Reschedule accepts
+  an optional `staffId`. The lock is taken on the **target** staff member; the moved appointment is
+  excluded from the overlap check.
+- **Why:** one code path means one place to get the concurrency right. Only the calendar that
+  *receives* the appointment can get a double booking; freeing the old slot is always safe.
+- **Rejected:** locking both old and new staff rows (unnecessary, and two locks would need ordering).
+  Forbidding staff changes (the customer would have to cancel and book again, and could lose the slot in between).
+
+### D-13 A customer cannot have two overlapping appointments
+- **Chosen:** reject with 409 if the customer already has a scheduled appointment that overlaps,
+  with any staff member. The customer row is locked before the staff row, so this also holds
+  for parallel requests.
+- **Why:** one person cannot be in two chairs at once; allowing it would let one customer block
+  several staff members.
+- **Rejected:** an application-level check without a lock (two browser tabs could still race).
+  Allowing it (simpler, but unrealistic for a salon or clinic).
+
+### D-14 Half-open intervals; cancelled appointments are ignored
+- **Chosen:** `[start, end)` with the test `a.Start < b.End && b.Start < a.End`, and only
+  `Status = Scheduled` rows take part.
+- **Why:** with half-open intervals back-to-back appointments (`10:00–10:30`, `10:30–11:00`) do not
+  overlap, without "minus one minute" tricks. Cancelled rows stay for history but free their slot.
+- **Rejected:** closed intervals `[start, end]` (back-to-back would conflict). Deleting cancelled rows (history is lost).
+
+### D-15 Others' appointments return 404, ownership from the token
+- **Chosen:** queries are filtered with the user id from the JWT. A row that does not belong to the
+  caller is treated as not found (404).
+- **Why:** the client cannot fake ownership by sending another id, and a 404 does not reveal that the id exists.
+- **Rejected:** 403 (reveals existence). Trusting a `customerId` in the request body for customers.
+- **Tested:** integration tests with two customers (list, get, cancel, reschedule).
+
+### D-16 No role on registration; first admin seeded from configuration
+- **Chosen:** the register request type has no `Role` property; the server sets `Customer`.
+  On startup, if no admin exists and `SeedAdmin:Email` / `SeedAdmin:Password` are configured
+  (user-secrets or environment variables), that admin is created.
+- **Why:** binding only the fields we declare prevents mass assignment. The admin password never
+  touches the repository and the seed is idempotent (runs only when no admin exists).
+- **Rejected:** a hard-coded default admin (`admin/admin123`) in a migration (public repo = public password).
+  A "first registered user becomes admin" rule (anyone who finds a fresh deployment first wins).
+  A separate CLI command (one more thing to explain and run).
+
+### D-17 Bookings must be in the future, inside working hours and on the slot grid
+- **Chosen:** reject (400) when the start is not after "now", when `[start, end)` is not fully inside
+  that day's shift, or when the start is not shift start + n × `SlotIntervalMinutes`.
+- **Why:** the API must enforce the rules itself; the UI only shows valid slots, but anyone can call
+  the API directly. The grid keeps calendars tidy (no 10:07 bookings).
+- **Rejected:** validating only in the frontend.
+
+### D-18 Duration and price snapshot on the appointment
+- **Chosen:** `Appointments.EndUtc` and `Appointments.Price` are copied from the service at booking time.
+  Reschedule keeps the original duration and price.
+- **Why:** an appointment is an agreement made at a certain moment; later changes to the service must
+  not silently move its end time or change what the customer pays.
+- **Rejected:** always reading duration and price from `Services` (old appointments would change).
+  Service versioning tables (more complex than needed).
+
+### D-19 Built-in OpenAPI document + Swagger UI only
+- **Chosen:** `Microsoft.AspNetCore.OpenApi` (part of the .NET 10 template) generates `/openapi/v1.json`;
+  `Swashbuckle.AspNetCore.SwaggerUI` only renders it at `/swagger`. Development environment only.
+- **Why:** Microsoft's own generator is the default since .NET 9. The UI package is small and adds no generator.
+- **Rejected:** full Swashbuckle (a second generator doing the same job). Scalar UI (fine, but the
+  project brief asks for Swagger).
+
+### D-20 Database rules also enforced with check constraints
+- **Chosen:** check constraints for role and status values, service duration (> 0, multiple of 5),
+  prices (>= 0), `EndTime > StartTime`, `EndUtc > StartUtc`; unique indexes for email, service name,
+  one shift per day and one staff profile per user.
+- **Why:** the API validates first and returns friendly 400 errors, but the database is the last line
+  of defence against bugs, manual SQL and future code paths.
+- **Rejected:** validation only in C# (any other writer could store invalid data).
+
+### D-21 One throw-away database per integration test run
+- **Chosen:** `ApiFactory` creates `AppointmentSystem_Tests_<guid>`, applies the migrations, and drops it
+  at the end. The server comes from `TEST_SQLSERVER`, defaulting to the local instance with Windows auth.
+  The test connection string is added last to configuration, so it overrides user-secrets.
+- **Why:** tests never touch the development database, and tests also prove that the migrations work.
+  A test asserts the database name so a misconfiguration fails loudly.
+- **Rejected:** `EnsureCreated` (skips migrations, so they would not be tested). A shared, permanent test database
+  (left-over data between runs). Resetting tables between tests with Respawn (not needed yet; tests use unique data).
+
+### D-22 No HTTPS redirection inside the API
+- **Chosen:** the template's `UseHttpsRedirection` was removed.
+- **Why:** in the Docker setup TLS is terminated in front of the API (reverse proxy / hosting platform);
+  redirecting inside the container only causes warnings and redirect loops. Locally the `https` launch profile is still available.
+- **Rejected:** keeping it (warnings in tests and containers without an HTTPS port).

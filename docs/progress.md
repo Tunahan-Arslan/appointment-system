@@ -3,9 +3,9 @@
 | Stage | Topic | Status |
 |---|---|---|
 | 0 | Tool and version check | ✅ Done |
-| 1 | Architecture and database design | ✅ Done (awaiting review) |
-| 2 | Backend skeleton, database, migrations | ⏳ Next |
-| 3 | Authentication and roles | |
+| 1 | Architecture and database design | ✅ Done |
+| 2 | Backend skeleton, database, migrations | ✅ Done (awaiting review) |
+| 3 | Authentication and roles | ⏳ Next |
 | 4 | Services, staff, working hours | |
 | 5 | Appointment logic, double-booking prevention, concurrency test | |
 | 6 | React frontend | |
@@ -31,3 +31,35 @@ Verified versions on the development machine:
 - `.gitignore`: ignore `.env` and `.env.*` (except `.env.example`) and `dist/`.
 - Added `.nvmrc` and `dotnet-tools.json` (local tool manifest with dotnet-ef).
 - No application code yet.
+
+### Stage 1 review
+
+Clarified and documented (decisions D-12 to D-18): reschedule uses the same lock and checks and
+may change the staff member; cancelled appointments never block; half-open intervals allow
+back-to-back bookings; one customer cannot hold two overlapping appointments; others'
+appointments return 404; registration cannot choose a role; the first admin is seeded from
+configuration; past / outside working hours / off-grid bookings are rejected; duration and
+price are snapshotted on the appointment. A list of planned business-rule tests was added
+to architecture.md.
+
+## Stage 2: Backend skeleton, database, migrations
+
+- Solution `AppointmentSystem.slnx` with `src/AppointmentSystem.Api`, `tests/AppointmentSystem.UnitTests`,
+  `tests/AppointmentSystem.IntegrationTests`.
+- Entities in `Domain/`, `AppDbContext` and one configuration class per entity in `Data/Configurations`.
+- Migration `InitialCreate` (6 tables, check constraints, unique and filtered indexes), applied to the
+  local `AppointmentSystem` database.
+- Connection string in user-secrets (not in `appsettings*.json`).
+- OpenAPI at `/openapi/v1.json`, Swagger UI at `/swagger`, ProblemDetails for errors.
+- 13 integration tests (schema, constraints, UTC round trip, pipeline): all passing.
+  The unit test project has no tests yet; the first ones come with availability logic.
+
+### How to run
+
+```powershell
+dotnet tool restore
+dotnet user-secrets set "ConnectionStrings:AppointmentSystem" "Server=.;Database=AppointmentSystem;Trusted_Connection=True;TrustServerCertificate=True" --project src/AppointmentSystem.Api
+dotnet tool run dotnet-ef database update --project src/AppointmentSystem.Api
+dotnet run --project src/AppointmentSystem.Api --launch-profile http   # then open http://localhost:5236/swagger
+dotnet test
+```

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AppointmentSystem.Api/AppointmentSystem.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AppointmentSystem.IntegrationTests/AppointmentSystem.IntegrationTests.csproj" />
+    <Project Path="tests/AppointmentSystem.UnitTests/AppointmentSystem.UnitTests.csproj" />
+  </Folder>
+</Solution>

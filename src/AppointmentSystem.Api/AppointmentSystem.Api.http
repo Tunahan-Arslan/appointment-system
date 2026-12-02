@@ -1,0 +1,7 @@
+@AppointmentSystem.Api_HostAddress = http://localhost:5236
+
+### OpenAPI document (Development only)
+GET {{AppointmentSystem.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###

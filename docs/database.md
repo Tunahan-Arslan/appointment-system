@@ -1,6 +1,12 @@
 # Database design
 
 SQL Server, managed with Entity Framework Core migrations (code-first).
+Migrations live in `src/AppointmentSystem.Api/Data/Migrations`, mappings in `Data/Configurations`.
+
+**C# names vs. table names.** The staff entity is called `StaffMember` in C# (table `Staff`,
+foreign key columns `StaffId`), and the join entity is `StaffMemberService` (table `StaffServices`).
+A class named `Staff` would clash with the `Features.Staff` namespace, and `StaffService` reads like
+"a service class for staff". The database keeps the short names from this document.
 
 ## Entity relationship diagram
 
@@ -56,6 +62,7 @@ erDiagram
         int ServiceId FK
         datetime2 StartUtc
         datetime2 EndUtc
+        decimal Price
         tinyint Status
         nvarchar Notes
         datetime2 CreatedAtUtc
@@ -135,14 +142,22 @@ Unique index on `(StaffId, DayOfWeek)`. A day with no row is a day off.
 | ServiceId | int | FK → Services |
 | StartUtc | datetime2 | UTC |
 | EndUtc | datetime2 | UTC, = start + service duration at booking time; check: `EndUtc > StartUtc` |
+| Price | decimal(10,2) | service price at booking time, `>= 0` |
 | Status | tinyint | `1 = Scheduled, 2 = Cancelled` |
 | Notes | nvarchar(500) | optional |
 | CreatedAtUtc | datetime2 | |
 | CancelledAtUtc | datetime2 | null unless cancelled |
 | RowVersion | rowversion | optimistic concurrency for cancel / reschedule edits |
 
-`EndUtc` is stored (not calculated from the service each time) so that changing a
-service's duration later does not change existing appointments.
+`EndUtc` and `Price` are **snapshots** taken at booking time (not read from the service
+each time), so changing a service's duration or price later does not change existing
+appointments. The service name is not copied: renaming "Haircut" to "Men's haircut" is
+fine to show on old appointments too.
+
+Cancelled appointments stay in the table (history) with `Status = 2`. Overlap checks only
+look at `Status = 1`.
+
+`Users` (customer) and `Staff` rows are the **lock targets** when booking, always locked in that order.
 
 ## Indexes
 
@@ -153,7 +168,7 @@ service's duration later does not change existing appointments.
 | Services | unique `(Name)` | no duplicate services |
 | WorkingHours | unique `(StaffId, DayOfWeek)` | one shift per day |
 | Appointments | `(StaffId, StartUtc)` include `(EndUtc)`, filtered `WHERE Status = 1` | fast overlap check and availability query |
-| Appointments | `(CustomerId, StartUtc)` | "my appointments" list |
+| Appointments | `(CustomerId, StartUtc)` include `(EndUtc, Status)` | "my appointments" list and the customer overlap check |
 
 ## Delete behaviour
 
