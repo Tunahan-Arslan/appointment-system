@@ -7,8 +7,8 @@
 | 2 | Backend skeleton, database, migrations | ✅ Done |
 | 3 | Authentication and roles | ✅ Done |
 | 4 | Services, staff, working hours | ✅ Done |
-| 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done (awaiting review) |
-| 6 | React frontend | ⏳ Next |
+| 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done |
+| 6 | React frontend | 🔄 6a done (awaiting review), 6b next |
 | 7 | Docker Compose, GitHub Actions, README | |
 | 8 | WhatsApp notification (interface + mock sender) | |
 
@@ -142,3 +142,28 @@ Prerequisite from stage 4: a service, a staff member offering it, and working ho
 5. Register a second customer, **Authorize** with their token: `GET /api/appointments/{id}` of the first customer → 404.
 6. As admin: book for a customer (`customerId` required), then try `DELETE /api/staff/{id}` → 409;
    `PUT /api/staff/{id}/working-hours` that excludes the appointment → 409 with the list.
+
+## Stage 6a: Web app, customer flow
+
+- `web/`: React 19 + TypeScript + Vite 8, `react-router` as the only extra dependency (D-43).
+- Pages: booking (service → staff → date and slot → confirm), register, login, my appointments (cancel with a confirm
+  step), reschedule (new time, optionally another staff member). Turkish UI, mobile first.
+- Loading, empty and error states on every list; Turkish messages for 401, 409 (slot list reloads), 429 (with
+  `Retry-After`), 503 and "API not reachable".
+- Token in `sessionStorage` (D-40); Vite proxy instead of CORS (D-41).
+- API: `GET /api/business` returns the IANA time zone and slot interval (D-42), with an integration test.
+- Checks: `npm run build` (type check) and `npm run lint` clean; 30 unit + 94 integration tests pass.
+  The flow was tried in a browser (mobile 375 px and desktop) against a throw-away database: registration with
+  field errors, booking, 409 when another customer took the slot first, reschedule to another staff member, cancel,
+  401 with an invalid token, 429 after repeated wrong passwords, API stopped. No automated UI tests yet.
+
+### Try it
+
+1. Start the API (`dotnet run --project src/AppointmentSystem.Api --launch-profile http`) and make sure there is a
+   service and a staff member with working hours (stage 4 steps in Swagger).
+2. In a second terminal: `cd web`, `npm install`, `npm run dev`, open <http://localhost:5173>.
+3. Choose a service, a staff member, a day and a time → "giriş yapın / kayıt olun" → register → you are back at the
+   confirmation with your selections → "Randevuyu onayla".
+4. "Randevularım": "Ertele" (pick another time or staff member), "İptal et" → "Evet, iptal et".
+5. 409: choose a slot, book the same slot in Swagger as another customer, then press "Randevuyu onayla".
+6. 429: log out, enter a wrong password 6 times.

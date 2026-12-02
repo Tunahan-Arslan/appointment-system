@@ -20,6 +20,12 @@ Calling a protected endpoint: send `Authorization: Bearer <accessToken>`.
 Every endpoint requires a login unless marked **Anon** (fallback policy). This also means that
 an anonymous request to a URL that does not exist gets 401, not 404.
 
+## Business
+
+| Method | Path | Who | Description |
+|---|---|---|---|
+| GET | `/api/business` | Anon | `{ timeZone, slotIntervalMinutes }`. `timeZone` is an IANA id (`Europe/Istanbul`) that browsers understand; clients show all times in this zone (D-42) |
+
 ## Services
 
 | Method | Path | Who | Description |

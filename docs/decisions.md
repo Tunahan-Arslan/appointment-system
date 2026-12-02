@@ -44,6 +44,10 @@ New decisions are appended at the end of each stage.
 | D-37 | 5 | Deadlock / lock timeout → 503 + Retry-After, no automatic retry |
 | D-38 | 5 | Concurrency is proven by tests that fail without the lock |
 | D-39 | 5 | Business time zone and slot grid from configuration |
+| D-40 | 6 | JWT in sessionStorage |
+| D-41 | 6 | Vite dev proxy instead of CORS |
+| D-42 | 6 | `GET /api/business` tells the UI the time zone |
+| D-43 | 6 | Frontend: react-router only, fetch, plain CSS, error texts translated in the UI |
 
 ---
 
@@ -378,3 +382,43 @@ New decisions are appended at the end of each stage.
   startup (known time zone id, multiple of 5). Slot and time-rule logic is a pure static class (`SlotCalculator`) with
   unit tests; the API converts with `TimeZoneInfo` and returns `DateTimeOffset` values with the local offset.
 - **Rejected:** hard-coded +03:00 (wrong as soon as a business in another zone, or a zone with daylight saving, uses it).
+
+### D-40 JWT in sessionStorage
+- **Chosen (by the product owner, stage 6):** the token, its expiry and the user are stored in `sessionStorage`.
+  A page reload keeps the session; closing the tab or browser ends it (good on shared devices). The UI also logs out
+  when `expiresAt` is reached and when the API answers 401 to a request that carried a token.
+- **Risk:** any script running on the page can read it (XSS). Mitigations: React escapes all text, the UI never sets
+  raw HTML and loads no third-party scripts; the token lives 60 minutes (D-23).
+- **Rejected:** `localStorage` (survives closing the browser, same XSS exposure). Memory only (session lost on every
+  reload; would need refresh tokens). httpOnly cookie (best against XSS, but needs cookie authentication, SameSite and
+  CSRF protection in the API; reworks stage 3 for a portfolio project).
+
+### D-41 Vite dev proxy instead of CORS
+- **Chosen (by the product owner, stage 6):** the browser only talks to `http://localhost:5173`; Vite forwards
+  `/api/*` to the API (`API_URL`, default `http://localhost:5236`). The UI uses relative URLs (`/api/...`).
+- **Why:** same origin, so the API needs no CORS policy, and the production setup (stage 7: one origin, reverse proxy)
+  looks the same.
+- **Note:** behind the proxy the API sees every request from 127.0.0.1, so the login rate limit (per IP, D-24) is shared
+  by all local users. Fine in development; stage 7 must forward the client IP (`X-Forwarded-For`) if a proxy is used.
+- **Rejected:** CORS in the API (extra configuration that only development needs).
+
+### D-42 `GET /api/business` tells the UI the time zone
+- **Chosen (by the product owner, stage 6):** anonymous endpoint returning `{ timeZone, slotIntervalMinutes }`. The UI
+  formats every time with `Intl.DateTimeFormat(..., { timeZone })` and computes "today" in that zone, so a visitor
+  whose computer is in another zone still sees the business's times.
+- `timeZone` is converted to an IANA id (`BusinessCalendar.IanaTimeZoneId`): the setting may be a Windows id such as
+  "Turkey Standard Time", which browsers do not understand. The availability response uses the same id.
+- **Rejected:** a `VITE_BUSINESS_TIME_ZONE` setting in the UI (the same setting in two places can drift apart).
+
+### D-43 Frontend: react-router only, fetch, plain CSS, error texts translated in the UI
+- **Dependencies (product owner's choice):** `react-router` for real URLs (back button, reload, deep links, return to the
+  booking after login). Nothing else at runtime. The Vite template's dev tools (TypeScript, oxlint) stay.
+- **Data loading:** a small `useLoad` hook (load when a key changes, cancel the previous request, reload). TanStack
+  Query was rejected as more than this app needs.
+- **Booking state in the URL** (`?service=&staff=&date=&start=`): a reload or the detour through login/registration keeps
+  the selections. The `next` parameter after login only accepts paths inside the app (no open redirect).
+- **Errors:** the API keeps English ProblemDetails. `api/messages.ts` maps known titles to Turkish and falls back to one
+  message per status: 409 (slot taken: the slot list reloads), 429 (uses `Retry-After`), 503, 502/network
+  ("Sunucuya ulaşılamadı"). Matching English titles couples the UI to the API texts; machine-readable error codes in
+  ProblemDetails would remove that and can be added later if needed.
+- **Styling:** one CSS file, mobile first, 44 px touch targets, no UI kit.

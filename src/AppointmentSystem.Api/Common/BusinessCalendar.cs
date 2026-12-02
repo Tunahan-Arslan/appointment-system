@@ -23,6 +23,14 @@ public class BusinessCalendar(IOptions<BusinessOptions> options)
     public TimeZoneInfo TimeZone { get; } = TimeZoneInfo.FindSystemTimeZoneById(options.Value.TimeZone);
     public int SlotIntervalMinutes { get; } = options.Value.SlotIntervalMinutes;
 
+    /// <summary>
+    /// IANA id (e.g. "Europe/Istanbul") for clients: browsers understand IANA ids, not Windows ids
+    /// such as "Turkey Standard Time".
+    /// </summary>
+    public string IanaTimeZoneId => TimeZone.HasIanaId
+        ? TimeZone.Id
+        : TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZone.Id, out var iana) ? iana : TimeZone.Id;
+
     /// <summary>A UTC instant shown with the business time zone's offset, e.g. 2030-01-07T10:00:00+03:00.</summary>
     public DateTimeOffset ToLocal(DateTime utc) =>
         TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), TimeZone);

@@ -81,7 +81,27 @@ dotnet run --project src/AppointmentSystem.Api --launch-profile http
 Open <http://localhost:5236/swagger>. The admin account is created on the first start after
 `SeedAdmin:*` is set.
 
-### 5. Run the tests
+### 5. Run the web app
+
+Requires Node.js (version in `.nvmrc`; with nvm: `nvm use`). Keep the API from step 4 running, then in a
+second terminal:
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Open <http://localhost:5173>. The Vite dev server forwards every `/api/...` request to the API at
+`http://localhost:5236`, so the browser sees a single origin and no CORS setup is needed. If the API runs
+on another address, start Vite with `$env:API_URL = "http://localhost:<port>"; npm run dev`.
+
+To try the customer flow you need at least one service and one staff member with working hours; create
+them in Swagger as admin (see [docs/progress.md](docs/progress.md), stage 4).
+
+Other commands in `web/`: `npm run build` (type check + production build), `npm run lint`.
+
+### 6. Run the tests
 
 ```powershell
 dotnet test
@@ -101,6 +121,9 @@ instance (`.`) with Windows authentication and drop it afterwards. To use anothe
   `src/AppointmentSystem.Api/AppointmentSystem.Api.csproj`). A different Windows account, another machine,
   or a tool running in an isolated environment does not see them. Set them again in your own shell.
 - Run `dotnet user-secrets list --project src/AppointmentSystem.Api` to check what is stored.
+
+**The web app shows "Sunucuya ulaşılamadı"**: the API is not running or not on port 5236 (the Vite
+proxy then answers 502). Start the API (step 4) or set `API_URL`.
 
 **Cannot connect to SQL Server**: check that the SQL Server service is running and that the
 server name in the connection string matches your instance (`.` or `.\SQLEXPRESS`).

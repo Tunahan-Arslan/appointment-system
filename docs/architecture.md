@@ -278,6 +278,20 @@ can be added later without touching the booking logic.
 `appsettings.json` contains only non-secret defaults. `.env.example` documents the
 required variables with placeholder values.
 
+### Frontend (web/)
+
+- React + TypeScript (Vite), `react-router` for pages; data with `fetch` (D-43). Structure: see `web/README.md`.
+- Development: Vite on `localhost:5173` forwards `/api` to the API (D-41).
+- The token is kept in `sessionStorage` (D-40); every request sends it as `Authorization: Bearer`. A 401 on such a
+  request or the token's expiry ends the session and sends the user to the login page.
+- All times are shown in the business time zone from `GET /api/business` (D-42), never in the browser's zone.
+- `RequireAuth` only hides pages; the API still checks the token and the role on every request.
+- Pages (stage 6a): booking (service → staff → date/slot → confirm; anonymous until confirming), my appointments
+  (upcoming / past and cancelled, cancel with a confirm step), reschedule (new time and optionally another staff
+  member), login, register. Staff and admin screens follow in 6b.
+- Known limitation: the availability list counts the appointment being rescheduled as busy, so moving it by less
+  than its own length (e.g. 10:00 → 10:15 for a 45-minute service) is not offered in the UI, although the API allows it.
+
 ### Testing strategy
 
 | Kind | Project | Database | What it covers |

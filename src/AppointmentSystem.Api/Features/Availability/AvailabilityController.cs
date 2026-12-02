@@ -52,7 +52,7 @@ public class AvailabilityController(AppDbContext db, BusinessCalendar calendar, 
             date, week, service.DurationMinutes, calendar.SlotIntervalMinutes, busy,
             timeProvider.GetUtcNow().UtcDateTime, timeZone);
 
-        return new AvailabilityResponse(date, timeZone.Id,
+        return new AvailabilityResponse(date, calendar.IanaTimeZoneId,
             slots.Select(s => new SlotResponse(calendar.ToLocal(s.StartUtc), calendar.ToLocal(s.EndUtc))).ToList());
     }
 }
