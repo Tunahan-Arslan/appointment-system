@@ -11,7 +11,7 @@ Roles: **A** = Admin, **S** = Staff, **C** = Customer, **Anon** = no login neede
 |---|---|---|---|
 | POST | `/api/auth/register` | Anon | Customer self-registration. Body: `{ fullName, email, password, phoneNumber? }`. No role field: always `Customer`. 201, 400 (validation), 409 (email taken) |
 | POST | `/api/auth/login` | Anon | Body: `{ email, password }`. Returns `{ accessToken, expiresAt, user }`. 401 with one generic message for any failure. **Rate limited:** 5 attempts per minute per IP, then 429 with `Retry-After` |
-| GET | `/api/auth/me` | A, S, C | Current user's profile |
+| GET | `/api/auth/me` | A, S, C | Current user's profile. `staffId` is set for staff users (needed to edit their own working hours) |
 
 Rules: email is case-insensitive (stored lower case); password 8–128 characters; phone number optional,
 E.164 (`+905551234567`).
@@ -24,23 +24,44 @@ an anonymous request to a URL that does not exist gets 401, not 404.
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| GET | `/api/services` | Anon | Active services |
-| GET | `/api/services/{id}` | Anon | One service |
-| POST | `/api/services` | A | Create |
-| PUT | `/api/services/{id}` | A | Update |
-| DELETE | `/api/services/{id}` | A | Deactivate (soft delete) |
+| GET | `/api/services?includeInactive=` | Anon | Active services. `includeInactive=true` is honoured for admins only |
+| GET | `/api/services/{id}` | Anon | One service. Inactive → 404 unless admin |
+| POST | `/api/services` | A | Create. Body: `{ name, description?, durationMinutes, price }`. 201, 400, 409 (name exists) |
+| PUT | `/api/services/{id}` | A | Full update. Body adds `isActive` (`true` reactivates) |
+| DELETE | `/api/services/{id}` | A | **Deactivate** (soft delete), 204. The row and existing appointments stay |
+
+Rules: duration 5–480 minutes in steps of 5; price 0–1,000,000; names unique, compared with Turkish
+case rules (`SAÇ KESİMİ` = `saç kesimi`). Changing duration or price does not affect existing appointments.
 
 ## Staff
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| GET | `/api/staff?serviceId=` | Anon | Active staff, optionally only those offering a service |
-| GET | `/api/staff/{id}` | Anon | One staff member with their services |
-| POST | `/api/staff` | A | Create staff (creates the user account and the staff row) |
-| PUT | `/api/staff/{id}` | A | Update title / active flag |
-| PUT | `/api/staff/{id}/services` | A | Replace the list of service ids this staff member offers |
-| GET | `/api/staff/{id}/working-hours` | Anon | Weekly schedule |
-| PUT | `/api/staff/{id}/working-hours` | A, S (own) | Replace the whole weekly schedule |
+| GET | `/api/staff?serviceId=&includeInactive=` | Anon | Active staff, optionally only those offering an (active) service |
+| GET | `/api/staff/{id}` | Anon | One staff member with their active services. Inactive → 404 unless admin |
+| POST | `/api/staff` | A | **Only way to create a staff account.** Body: `{ fullName, email, password, phoneNumber?, title? }`. Creates the login (role Staff) and the staff profile in one transaction. 201, 400, 409 |
+| PUT | `/api/staff/{id}` | A | Body: `{ fullName, phoneNumber?, title?, isActive }` |
+| DELETE | `/api/staff/{id}` | A | **Deactivate** (soft delete), 204. Hidden from lists, cannot be booked, **cannot log in**. Rows and history stay |
+| PUT | `/api/staff/{id}/services` | A | Body: `{ serviceIds: [..] }`. Replaces the whole list. Unknown or inactive ids → 400 |
+| GET | `/api/staff/{id}/working-hours` | Anon | Weekly schedule, Monday first. Days not listed are days off |
+| PUT | `/api/staff/{id}/working-hours` | A, S (own) | Replaces the whole weekly schedule. Another staff member's schedule → 403 |
+
+Public staff responses contain name, title and services only; no email or phone number.
+
+Working hours body:
+
+```json
+{
+  "days": [
+    { "dayOfWeek": "Monday", "startTime": "09:00", "endTime": "18:00" },
+    { "dayOfWeek": "Saturday", "startTime": "10:00", "endTime": "14:00" }
+  ]
+}
+```
+
+Rules: one shift per day (two entries for the same day → 400, they would overlap), `endTime > startTime`,
+times in 5-minute steps, local business time. Enums are sent and returned as names (`"Monday"`).
+Changing the schedule does not move or cancel existing appointments.
 
 ## Availability
 

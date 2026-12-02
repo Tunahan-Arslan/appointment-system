@@ -33,6 +33,12 @@ New decisions are appended at the end of each stage.
 | D-26 | 3 | Secure by default: fallback authorization policy |
 | D-27 | 3 | Expected errors as exceptions, mapped centrally to ProblemDetails |
 | D-28 | 3 | Settings validated at startup; secrets random per test run |
+| D-29 | 4 | Turkish_CI_AS on every text column (Turkish I/ı rules) |
+| D-30 | 4 | Soft delete for services and staff; deactivating staff also blocks login |
+| D-31 | 4 | Working hours: one shift per day, whole week replaced at once |
+| D-32 | 4 | Staff accounts only through the admin endpoint |
+| D-33 | 4 | Public staff data without contact details; 403 for another staff member's schedule |
+| D-34 | 4 | Enums as names in JSON |
 
 ---
 
@@ -243,3 +249,71 @@ New decisions are appended at the end of each stage.
 - **Why:** a missing secret fails immediately with a clear message, not at the first login in production.
   Nothing secret, not even a test key, is committed.
 - **Rejected:** a fixed test key in `appsettings.Development.json` (easy to copy into production by mistake).
+
+### D-29 Turkish_CI_AS on every text column (Turkish I/ı rules)
+- **Context:** during stage 4 a test showed that "SERVICE" and "service" were accepted as two different
+  service names. The development server's default collation is `Turkish_CI_AS`, where the lower case of
+  `I` is `ı` (dotless) and the upper case of `i` is `İ` (dotted). So "SERVICE" lower-cased is "servıce",
+  not "service". Meanwhile the SQL Server container used in CI defaults to `SQL_Latin1_General_CP1_CI_AS`,
+  where the opposite happens ("SAÇ KESİMİ" ≠ "saç kesimi"). The same code behaved differently per machine.
+
+  | Comparison | Turkish_CI_AS | Latin1 (CI default) |
+  |---|---|---|
+  | `service` = `SERVICE` | different | equal |
+  | `saç kesimi` = `SAÇ KESİMİ` | equal | different |
+  | `kırpık` = `KIRPIK` | equal | different |
+
+- **Chosen:** `Turkish_CI_AS` for every `string` property via a model convention
+  (`configurationBuilder.Properties<string>().UseCollation(...)`), applied by migration `UseTurkishCollation`.
+  The target users are Turkish salons and clinics, so names are Turkish text.
+- **Why per column and not only the database default:** `ALTER DATABASE ... COLLATE` changes only the default for
+  *new* columns; existing columns keep their collation. It also needs exclusive access to the database.
+  Column collation also wins over the database default in comparisons, so behaviour no longer depends on the server.
+  EF drops and recreates the unique indexes on `Users.Email` and `Services.Name` around the column change.
+- **Verified:** integration tests create their database with a Latin1 default on purpose and assert that every
+  text column is `Turkish_CI_AS`; Turkish duplicates (`SAÇ KESİMİ` / `saç kesimi`, `KIRPIK` / `kırpık`) are rejected.
+- **Emails:** normalised with `ToLowerInvariant()` before storing and comparing, so the result does not depend on
+  the server's or the thread's culture (`"I".ToLower()` is `"ı"` under tr-TR, `ToLowerInvariant()` gives `"i"`).
+  Covered by a unit test running under tr-TR and an integration test registering `ILKER.Ilgaz@Example.COM`.
+- **Rejected:** `Latin1_General_100_CI_AS` (wrong for Turkish names). Leaving it to the server (environment-dependent).
+  Comparing with `ToLower()` in C# (culture-dependent, and prevents index use).
+
+### D-30 Soft delete for services and staff; deactivating staff also blocks login
+- **Chosen:** `DELETE` sets `IsActive = false` (204, idempotent). Inactive services/staff are hidden from public lists,
+  return 404 to non-admins, cannot be assigned or booked. Admins see them with `includeInactive=true` and reactivate with `PUT`.
+  Deactivating a staff member also deactivates their user account, so they cannot log in.
+- **Why:** appointments reference services and staff (FKs with `Restrict`); deleting would break history.
+  A staff member who left should not keep access.
+- **Rejected:** hard delete (breaks history or needs cascading deletes). A separate "archived" table (more code, same effect).
+  Keeping the login active for inactive staff (simpler rule "one flag = everything off" is easier to explain).
+- **Not handled yet:** what happens to *future* appointments of a deactivated staff member or service. They stay as they are;
+  the admin decides (cancel or reschedule) once appointment endpoints exist.
+
+### D-31 Working hours: one shift per day, whole week replaced at once
+- **Chosen:** `PUT /api/staff/{id}/working-hours` replaces the whole week in one transaction
+  (`ExecuteDelete` + insert). Two entries for the same day are rejected with 400 before touching the database;
+  the unique index `(StaffId, DayOfWeek)` is the last line of defence (a race becomes 409).
+  Times must be in 5-minute steps and `end > start` (also a check constraint).
+- **Why:** the schedule is edited as one form in the UI; replacing it as a whole avoids per-day create/update/delete endpoints.
+  With one shift per day, "overlapping hours on the same day" cannot be stored at all.
+- **Rejected:** several shifts per day (breaks, split shifts): needs real interval-overlap validation; out of scope for now.
+  Per-day `POST`/`DELETE` endpoints (more endpoints, partial states).
+- **Not handled:** changing the hours does not touch existing appointments outside the new hours.
+
+### D-32 Staff accounts only through the admin endpoint
+- **Chosen:** `POST /api/staff` (admin only) creates the user with role Staff and the staff profile in one `SaveChanges`.
+  There is no other way to obtain the Staff role (registration always creates customers, D-16).
+- **Why:** one transaction means there is never a staff login without a staff profile or the other way round.
+- **Rejected:** "promote a customer to staff" endpoint (mixes customer history with staff data; not needed).
+  Invitation e-mail with a password-reset link (needs e-mail sending; the admin sets an initial password instead).
+
+### D-33 Public staff data without contact details; 403 for another staff member's schedule
+- **Chosen:** anonymous staff endpoints return name, title and services only. A staff member editing another staff
+  member's working hours gets **403** (not 404).
+- **Why:** customers need to choose a staff member, not contact them privately. Staff profiles are public anyway,
+  so a 403 does not reveal anything; 404 is used where existence itself is private (appointments, D-15).
+
+### D-34 Enums as names in JSON
+- **Chosen:** `JsonStringEnumConverter` globally: `"Monday"`, `"Scheduled"` instead of `1`, `1`. Numbers are still accepted.
+- **Why:** readable in Swagger and in the frontend, and not tied to the numeric values.
+  (`DayOfWeek` numbers start at Sunday = 0, which is a classic source of bugs.)

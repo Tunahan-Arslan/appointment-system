@@ -18,10 +18,12 @@ public record LoginRequest(
     [Required, EmailAddress] string Email,
     [Required] string Password);
 
-public record UserResponse(int Id, string FullName, string Email, string? PhoneNumber, string Role)
+/// <summary>StaffId is set only for staff users (needed e.g. to edit their own working hours).</summary>
+public record UserResponse(int Id, string FullName, string Email, string? PhoneNumber, string Role, int? StaffId)
 {
+    /// <summary>Load <see cref="User.StaffProfile"/> first, otherwise StaffId is null.</summary>
     public static UserResponse From(User user) =>
-        new(user.Id, user.FullName, user.Email, user.PhoneNumber, user.Role.ToString());
+        new(user.Id, user.FullName, user.Email, user.PhoneNumber, user.Role.ToString(), user.StaffProfile?.Id);
 }
 
 public record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, UserResponse User);

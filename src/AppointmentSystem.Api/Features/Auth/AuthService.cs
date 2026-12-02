@@ -1,8 +1,8 @@
+using AppointmentSystem.Api.Common;
 using AppointmentSystem.Api.Common.Errors;
 using AppointmentSystem.Api.Data;
 using AppointmentSystem.Api.Domain;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AppointmentSystem.Api.Features.Auth;
@@ -44,7 +44,7 @@ public class AuthService(
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             // Two registrations with the same email at the same moment: the unique index decides.
             throw new ConflictException("Email is already registered.");
@@ -57,7 +57,7 @@ public class AuthService(
     public async Task<AuthResponse?> LoginAsync(LoginRequest request, CancellationToken ct)
     {
         var email = PasswordRules.NormalizeEmail(request.Email);
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email, ct);
+        var user = await db.Users.Include(u => u.StaffProfile).SingleOrDefaultAsync(u => u.Email == email, ct);
 
         if (user is null)
         {
@@ -85,7 +85,7 @@ public class AuthService(
     /// <summary>Returns null if the user no longer exists or was deactivated after the token was issued.</summary>
     public async Task<UserResponse?> GetUserAsync(int userId, CancellationToken ct)
     {
-        var user = await db.Users.AsNoTracking()
+        var user = await db.Users.AsNoTracking().Include(u => u.StaffProfile)
             .SingleOrDefaultAsync(u => u.Id == userId && u.IsActive, ct);
         return user is null ? null : UserResponse.From(user);
     }

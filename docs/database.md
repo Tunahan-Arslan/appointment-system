@@ -3,6 +3,10 @@
 SQL Server, managed with Entity Framework Core migrations (code-first).
 Migrations live in `src/AppointmentSystem.Api/Data/Migrations`, mappings in `Data/Configurations`.
 
+**Collation.** Every text column is created with `Turkish_CI_AS` (case-insensitive, accent-sensitive,
+Turkish casing rules), set per column by a model convention, so the server's default collation does not
+matter (decision D-29). Emails are additionally stored in lower case (invariant culture).
+
 **C# names vs. table names.** The staff entity is called `StaffMember` in C# (table `Staff`,
 foreign key columns `StaffId`), and the join entity is `StaffMemberService` (table `StaffServices`).
 A class named `Staff` would clash with the `Features.Staff` namespace, and `StaffService` reads like
