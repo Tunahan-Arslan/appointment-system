@@ -424,3 +424,13 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# --- Project-specific additions ---
+# Environment files (Vite uses .env.local, .env.development.local, ...).
+# Only the example file is committed.
+.env
+.env.*
+!.env.example
+
+# Frontend build output
+dist/
