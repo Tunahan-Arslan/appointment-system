@@ -1,3 +1,4 @@
+import { formatDay } from '../lib/format'
 import { ApiError } from './http'
 
 // The API's messages are in English. The UI shows Turkish text: known messages are translated here,
@@ -18,6 +19,35 @@ const known: Record<string, string> = {
   'Staff member not found or does not offer this service.': 'Personel bulunamadı veya bu hizmeti vermiyor.',
   'Unknown or inactive service.': 'Hizmet bulunamadı veya artık sunulmuyor.',
   'Service not found.': 'Hizmet bulunamadı.',
+  // Admin and staff screens
+  'Service name already exists.': 'Bu adla bir hizmet zaten var.',
+  'Invalid duration.': 'Süre 5 dakikanın katı olmalı.',
+  'Invalid working hours.':
+    'Çalışma saatleri geçersiz: bitiş başlangıçtan sonra olmalı ve saatler 5 dakikalık adımlarla girilmeli.',
+  'Working hours were changed by another request. Please try again.':
+    'Çalışma saatleri bu sırada başka biri tarafından değiştirildi. Sayfayı yenileyip tekrar deneyin.',
+  'Staff members can only change their own working hours.': 'Yalnızca kendi çalışma saatlerinizi değiştirebilirsiniz.',
+}
+
+/** Messages that need data from the English detail (numbers, appointment lists). */
+const withDetail: Record<string, (detail: string) => string> = {
+  // Detail: "3 scheduled appointment(s) have not ended yet. ..."
+  'Staff member has upcoming appointments.': (detail) => {
+    const count = /^\d+/.exec(detail)?.[0]
+    return `Personelin ${count ? `${count} ` : ''}yaklaşan randevusu var. Pasifleştirmeden önce bu randevuları iptal edin veya erteleyin.`
+  },
+  // Detail lists up to 10 appointments as "#12 2026-12-10 16:30" (business time) → "10 Aralık 2026 Perşembe 16:30".
+  'Upcoming appointments fall outside the new working hours.': (detail) => {
+    const items = [...detail.matchAll(/#\d+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/g)].map(
+      ([, date, time]) => `${formatDay(date)} ${time}`,
+    )
+    const count = /^\d+/.exec(detail)?.[0]
+    return (
+      `${count ?? 'Bazı'} yaklaşan randevu yeni çalışma saatlerinin dışında kalıyor` +
+      (items.length ? `: ${items.join('; ')}` : '') +
+      '. Önce bu randevuları iptal edin veya erteleyin; çalışma saatleri değiştirilmedi.'
+    )
+  },
 }
 
 /** Details of "Invalid appointment time." (see SlotCalculator.CheckBookingTime in the API). */
@@ -33,6 +63,7 @@ export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Beklenmeyen bir hata oluştu.'
   if (error.title === 'Invalid appointment time.') return appointmentTimeMessage(error.detail)
   if (error.title && known[error.title]) return known[error.title]
+  if (error.title && withDetail[error.title]) return withDetail[error.title](error.detail ?? '')
 
   switch (error.status) {
     case 0: // network error

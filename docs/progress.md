@@ -8,7 +8,7 @@
 | 3 | Authentication and roles | ✅ Done |
 | 4 | Services, staff, working hours | ✅ Done |
 | 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done |
-| 6 | React frontend | 🔄 6a done (awaiting review), 6b next |
+| 6 | React frontend | ✅ Done (6b awaiting review) |
 | 7 | Docker Compose, GitHub Actions, README | |
 | 8 | WhatsApp notification (interface + mock sender) | |
 
@@ -167,3 +167,39 @@ Prerequisite from stage 4: a service, a staff member offering it, and working ho
 4. "Randevularım": "Ertele" (pick another time or staff member), "İptal et" → "Evet, iptal et".
 5. 409: choose a slot, book the same slot in Swagger as another customer, then press "Randevuyu onayla".
 6. 429: log out, enter a wrong password 6 times.
+
+## Stage 6a fixes and 6b: staff and admin screens
+
+6a fixes:
+- The slot list tells "Personel bu gün çalışmıyor" (day off) apart from "Bu gün için boş saat kalmadı" (full) and
+  shows the working hours of the day. API: availability returns `shift` (D-44).
+- Reschedule offers times that overlap the appointment itself (10:00 → 10:15 for a 45-minute service); the current
+  time is shown disabled. API: `excludeAppointmentId`, honoured only for callers who can see the appointment (D-44).
+- Less space above the heading of the login and register boxes.
+
+6b:
+- Staff: "Randevularım" (`/schedule`, upcoming grouped by day, past/cancelled on request, cancel) and
+  "Çalışma saatlerim" (`/my-hours`).
+- Admin: "Randevular" (all or one staff member, cancel, reschedule), "Hizmetler" (create, edit, deactivate /
+  activate), "Personel" (create with login, edit, services, working hours, deactivate / activate) (D-46).
+- API: admin-only `GET /api/staff/{id}/details` so editing keeps the phone number (D-45).
+- New integration tests: shift / day off, exclude own appointment (owner and admin yes, other customer and anonymous
+  no; fails without the fix), staff details for admins only.
+- Review fixes: saving a staff member's services no longer deletes assignments to deactivated services (D-47,
+  two integration tests); the working-hours conflict message shows dates in Turkish ("7 Aralık 2026 Pazartesi
+  11:15"); the staff details test also checks a staff user (403).
+- Checks: 30 unit + 99 integration tests pass (`dotnet test -c Release`); `npm run build` and `npm run lint` clean.
+  Tried in a browser (desktop and 375 px) against a throw-away database: service form errors and duplicate name,
+  staff create with services and working hours (invalid row highlighted), day off / full day messages, reschedule
+  10:00 → 10:15, staff schedule and working-hours change refused with the conflicting appointment listed, staff
+  blocked from admin pages, deactivation refused with a link to the staff member's appointments.
+
+### Try it
+
+1. Start the API and the web app as in stage 6a.
+2. Log in as the admin (seed credentials from your user-secrets) → you land on "Randevular".
+3. "Hizmetler" → "Yeni hizmet" → save; try the same name again → "Bu adla bir hizmet zaten var".
+4. "Personel" → "Yeni personel" (email, password, phone) → on the detail page tick services, set working hours, save.
+5. Log out, book an appointment for that staff member as a customer, then "Ertele" → the next 15-minute time is offered.
+6. Log in as the staff member → "Randevularım" shows it; "Çalışma saatlerim" → shorten that day → 409 with the list.
+7. As admin: "Personel" → the staff member → "Pasifleştir" → refused with a link to their appointments.

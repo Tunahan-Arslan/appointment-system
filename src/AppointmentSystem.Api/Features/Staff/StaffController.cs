@@ -22,6 +22,13 @@ public class StaffController(StaffDirectory directory) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<StaffResponse> Get(int id, CancellationToken ct) => directory.GetAsync(id, IsAdmin, ct);
 
+    /// <summary>One staff member with email and phone number (also inactive ones). Admin only.</summary>
+    [HttpGet("{id:int}/details")]
+    [Authorize(Roles = nameof(Role.Admin))]
+    [ProducesResponseType<StaffDetailsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<StaffDetailsResponse> GetDetails(int id, CancellationToken ct) => directory.GetDetailsAsync(id, ct);
+
     /// <summary>Creates a staff account (login with role Staff + staff profile). Admin only.</summary>
     [HttpPost]
     [Authorize(Roles = nameof(Role.Admin))]
@@ -52,7 +59,7 @@ public class StaffController(StaffDirectory directory) : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Replaces the list of services this staff member offers. Admin only.</summary>
+    /// <summary>Replaces the list of active services this staff member offers; inactive assignments are kept. Admin only.</summary>
     [HttpPut("{id:int}/services")]
     [Authorize(Roles = nameof(Role.Admin))]
     [ProducesResponseType<StaffResponse>(StatusCodes.Status200OK)]

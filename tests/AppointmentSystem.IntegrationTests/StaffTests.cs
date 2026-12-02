@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using AppointmentSystem.Api.Domain;
 using AppointmentSystem.Api.Features.Auth;
+using AppointmentSystem.Api.Features.Services;
 using AppointmentSystem.Api.Features.Staff;
 using AppointmentSystem.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -62,6 +63,28 @@ public class StaffTests(ApiFactory factory)
 
         Assert.DoesNotContain(email, json);
         Assert.DoesNotContain("phone", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Staff_details_with_contact_data_are_for_admins_only()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var created = await admin.PostAsJsonAsync("/api/staff", new CreateStaffRequest(
+            "Detail Staff", AuthClientExtensions.NewEmail(), AuthClientExtensions.DefaultPassword, "+905551112233", "Kuaför"));
+        var staff = await created.ReadAsAsync<StaffResponse>();
+        var url = $"/api/staff/{staff.Id}/details";
+
+        var details = await (await admin.GetAsync(url)).ReadAsAsync<StaffDetailsResponse>();
+        var asCustomer = await (await factory.CreateCustomerClientAsync()).GetAsync(url);
+        var (_, staffClient) = await CreateStaffClientAsync(admin);
+        var asStaff = await staffClient.GetAsync(url);
+        var asAnonymous = await factory.CreateClient().GetAsync(url);
+
+        Assert.Equal("+905551112233", details.PhoneNumber);
+        Assert.Contains("@", details.Email);
+        Assert.Equal(HttpStatusCode.Forbidden, asCustomer.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, asStaff.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, asAnonymous.StatusCode);
     }
 
     // ---------- Deactivation ----------
@@ -158,6 +181,50 @@ public class StaffTests(ApiFactory factory)
 
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, deactivated.StatusCode);
+    }
+
+    [Fact]
+    public async Task Saving_services_keeps_the_assignment_of_a_deactivated_service()
+    {
+        // Scenario from the admin UI: a service is deactivated, the admin saves the staff member's services
+        // without changes (the UI only knows the active ones), then the service is reactivated.
+        var admin = await factory.CreateAdminClientAsync();
+        var deactivated = await admin.CreateServiceAsync();
+        var other = await admin.CreateServiceAsync();
+        var (staff, _) = await admin.CreateStaffAsync();
+        await admin.PutAsJsonAsync($"/api/staff/{staff.Id}/services", new SetStaffServicesRequest([deactivated.Id, other.Id]));
+        await admin.DeleteAsync($"/api/services/{deactivated.Id}");
+
+        var details = await (await admin.GetAsync($"/api/staff/{staff.Id}/details")).ReadAsAsync<StaffDetailsResponse>();
+        var save = await admin.PutAsJsonAsync($"/api/staff/{staff.Id}/services",
+            new SetStaffServicesRequest(details.Services.Select(s => s.Id).ToList()));
+        await admin.PutAsJsonAsync($"/api/services/{deactivated.Id}",
+            new UpdateServiceRequest(deactivated.Name, null, deactivated.DurationMinutes, deactivated.Price, IsActive: true));
+
+        Assert.Equal([other.Id], details.Services.Select(s => s.Id));
+        Assert.Equal([deactivated.Id], details.InactiveServices.Select(s => s.Id));
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var after = await (await admin.GetAsync($"/api/staff/{staff.Id}")).ReadAsAsync<StaffResponse>();
+        Assert.Contains(after.Services, s => s.Id == deactivated.Id);
+        Assert.Contains(after.Services, s => s.Id == other.Id);
+    }
+
+    [Fact]
+    public async Task Unchecking_an_active_service_still_removes_it_but_not_inactive_ones()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var deactivated = await admin.CreateServiceAsync();
+        var removed = await admin.CreateServiceAsync();
+        var (staff, _) = await admin.CreateStaffAsync();
+        await admin.PutAsJsonAsync($"/api/staff/{staff.Id}/services", new SetStaffServicesRequest([deactivated.Id, removed.Id]));
+        await admin.DeleteAsync($"/api/services/{deactivated.Id}");
+
+        var save = await admin.PutAsJsonAsync($"/api/staff/{staff.Id}/services", new SetStaffServicesRequest([]));
+
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var details = await (await admin.GetAsync($"/api/staff/{staff.Id}/details")).ReadAsAsync<StaffDetailsResponse>();
+        Assert.Empty(details.Services);
+        Assert.Equal([deactivated.Id], details.InactiveServices.Select(s => s.Id));
     }
 
     // ---------- Working hours ----------

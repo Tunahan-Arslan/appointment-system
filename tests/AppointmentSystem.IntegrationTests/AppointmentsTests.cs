@@ -315,6 +315,56 @@ public class AppointmentsTests(ApiFactory factory)
         Assert.Equal(before.Slots.Count, after.Slots.Count);
     }
 
+    [Fact]
+    public async Task Availability_returns_the_shift_or_null_on_a_day_off()
+    {
+        var setup = await CreateAsync(factory);
+        var workDay = DateOnly.FromDateTime(At(10, 0).DateTime);
+        var dayOff = workDay.AddDays(1);
+        var onlyOneDay = new SetWorkingHoursRequest(
+            [new WorkingDayRequest(workDay.DayOfWeek, new TimeOnly(9, 0), new TimeOnly(17, 0))]);
+        (await setup.Admin.PutAsJsonAsync($"/api/staff/{setup.Staff.Id}/working-hours", onlyOneDay, TestData.Json))
+            .EnsureSuccessStatusCode();
+        var anonymous = factory.CreateClient();
+        string Url(DateOnly d) => $"/api/availability?staffId={setup.Staff.Id}&serviceId={setup.Service.Id}&date={d:yyyy-MM-dd}";
+
+        var working = await (await anonymous.GetAsync(Url(workDay))).ReadAsAsync<AvailabilityResponse>();
+        var off = await (await anonymous.GetAsync(Url(dayOff))).ReadAsAsync<AvailabilityResponse>();
+
+        Assert.Equal(new ShiftResponse(new TimeOnly(9, 0), new TimeOnly(17, 0)), working.Shift);
+        Assert.NotEmpty(working.Slots);
+        Assert.Null(off.Shift);
+        Assert.Empty(off.Slots);
+    }
+
+    [Fact]
+    public async Task Availability_can_exclude_the_callers_own_appointment_so_it_can_move_by_less_than_its_length()
+    {
+        var setup = await CreateAsync(factory, durationMinutes: 45);
+        var owner = await factory.CreateCustomerClientAsync();
+        var otherCustomer = await factory.CreateCustomerClientAsync();
+        var booked = await (await setup.BookAsync(owner, At(10, 0))).ReadAsAsync<AppointmentResponse>();
+        var date = DateOnly.FromDateTime(At(10, 0).DateTime);
+        var url = $"/api/availability?staffId={setup.Staff.Id}&serviceId={setup.Service.Id}&date={date:yyyy-MM-dd}" +
+                  $"&excludeAppointmentId={booked.Id}";
+
+        var forOwner = await (await owner.GetAsync(url)).ReadAsAsync<AvailabilityResponse>();
+        var forAdmin = await (await setup.Admin.GetAsync(url)).ReadAsAsync<AvailabilityResponse>();
+        var forOtherCustomer = await (await otherCustomer.GetAsync(url)).ReadAsAsync<AvailabilityResponse>();
+        var forAnonymous = await (await factory.CreateClient().GetAsync(url)).ReadAsAsync<AvailabilityResponse>();
+
+        // Owner and admin: 10:15 is offered because the appointment itself does not block it.
+        Assert.Contains(forOwner.Slots, s => s.Start == At(10, 15));
+        Assert.Contains(forAdmin.Slots, s => s.Start == At(10, 15));
+        // Anyone else: the parameter is ignored, the appointment stays busy (nothing is revealed).
+        Assert.DoesNotContain(forOtherCustomer.Slots, s => s.Start == At(10, 15) || s.Start == At(10, 0));
+        Assert.DoesNotContain(forAnonymous.Slots, s => s.Start == At(10, 15) || s.Start == At(10, 0));
+
+        var moved = await owner.RescheduleAsync(booked.Id, At(10, 15));
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal(At(11, 0), (await moved.ReadAsAsync<AppointmentResponse>()).End);
+    }
+
     // ---------- D-30 / D-31 ----------
 
     [Fact]

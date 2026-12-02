@@ -36,6 +36,30 @@ public class StaffDirectory(
             .SingleOrDefaultAsync(ct)
         ?? throw NotFound(id);
 
+    /// <summary>Admin only: includes email and phone number, which the public endpoints leave out.</summary>
+    public async Task<StaffDetailsResponse> GetDetailsAsync(int id, CancellationToken ct) =>
+        await db.StaffMembers.AsNoTracking()
+            .Where(s => s.Id == id)
+            .Select(s => new StaffDetailsResponse(
+                s.Id,
+                s.User.FullName,
+                s.User.Email,
+                s.User.PhoneNumber,
+                s.Title,
+                s.IsActive,
+                s.Services
+                    .Where(x => x.Service.IsActive)
+                    .OrderBy(x => x.Service.Name)
+                    .Select(x => new StaffServiceItem(x.Service.Id, x.Service.Name))
+                    .ToList(),
+                s.Services
+                    .Where(x => !x.Service.IsActive)
+                    .OrderBy(x => x.Service.Name)
+                    .Select(x => new StaffServiceItem(x.Service.Id, x.Service.Name))
+                    .ToList()))
+            .SingleOrDefaultAsync(ct)
+        ?? throw NotFound(id);
+
     /// <summary>Creates the login (role Staff) and the staff profile in one SaveChanges, i.e. one transaction.</summary>
     public async Task<StaffResponse> CreateAsync(CreateStaffRequest request, CancellationToken ct)
     {
@@ -144,9 +168,16 @@ public class StaffDirectory(
 
     // ---------- Services offered ----------
 
+    /// <summary>
+    /// Replaces the set of <b>active</b> services this staff member offers. Assignments to inactive services are
+    /// left untouched (D-47): no response lists them as offered, so a client cannot send them back, and without
+    /// this rule every save would silently delete them. They are offered again when the service is reactivated.
+    /// </summary>
     public async Task<StaffResponse> SetServicesAsync(int id, SetStaffServicesRequest request, CancellationToken ct)
     {
-        var staff = await db.StaffMembers.Include(s => s.Services).SingleOrDefaultAsync(s => s.Id == id, ct)
+        var staff = await db.StaffMembers
+                .Include(s => s.Services).ThenInclude(x => x.Service)
+                .SingleOrDefaultAsync(s => s.Id == id, ct)
             ?? throw NotFound(id);
 
         var wanted = request.ServiceIds.Distinct().ToList();
@@ -154,7 +185,9 @@ public class StaffDirectory(
             .Where(s => wanted.Contains(s.Id) && s.IsActive)
             .Select(s => s.Id)
             .ToListAsync(ct);
-        var invalid = wanted.Except(activeIds).ToList();
+        // An inactive service may be sent only if it is already assigned (it is kept anyway).
+        var assignedIds = staff.Services.Select(x => x.ServiceId).ToHashSet();
+        var invalid = wanted.Where(w => !activeIds.Contains(w) && !assignedIds.Contains(w)).ToList();
         if (invalid.Count > 0)
         {
             throw new BusinessRuleException(
@@ -162,8 +195,8 @@ public class StaffDirectory(
                 $"These service ids do not exist or are inactive: {string.Join(", ", invalid)}.");
         }
 
-        // Replace the set: remove what is no longer wanted, add what is new.
-        staff.Services.RemoveAll(x => !wanted.Contains(x.ServiceId));
+        // Replace the active set: remove active services that are no longer wanted, add what is new.
+        staff.Services.RemoveAll(x => x.Service.IsActive && !wanted.Contains(x.ServiceId));
         foreach (var serviceId in wanted.Where(w => staff.Services.All(x => x.ServiceId != w)))
         {
             staff.Services.Add(new StaffMemberService { ServiceId = serviceId });

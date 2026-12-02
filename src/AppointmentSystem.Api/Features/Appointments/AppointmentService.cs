@@ -42,6 +42,10 @@ public class AppointmentService(AppDbContext db, BusinessCalendar calendar, Time
         return rows.Select(ToResponse).ToList();
     }
 
+    /// <summary>True if the appointment exists and the caller may see it (same rules as <see cref="GetAsync"/>).</summary>
+    public Task<bool> IsVisibleAsync(Caller caller, int id, CancellationToken ct) =>
+        VisibleTo(caller).AnyAsync(a => a.Id == id, ct);
+
     /// <summary>404 if the appointment does not exist or the caller may not see it (D-15).</summary>
     public async Task<AppointmentResponse> GetAsync(Caller caller, int id, CancellationToken ct)
     {

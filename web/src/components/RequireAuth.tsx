@@ -9,7 +9,7 @@ import { Empty } from './Status'
  * themselves, it goes to the home page instead.
  * This is only for convenience: the API checks the token and role on every request.
  */
-export function RequireAuth({ role, children }: { role: Role; children: ReactNode }) {
+export function RequireAuth({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { session, ended } = useAuth()
   const location = useLocation()
 
@@ -18,8 +18,8 @@ export function RequireAuth({ role, children }: { role: Role; children: ReactNod
     const next = encodeURIComponent(location.pathname + location.search)
     return <Navigate to={`/login?next=${next}`} replace />
   }
-  if (session.user.role !== role) {
-    return <Empty>Bu sayfa yalnızca müşteri hesapları içindir.</Empty>
+  if (!roles.includes(session.user.role)) {
+    return <Empty>Bu sayfaya erişim yetkiniz yok.</Empty>
   }
   return children
 }

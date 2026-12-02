@@ -48,6 +48,10 @@ New decisions are appended at the end of each stage.
 | D-41 | 6 | Vite dev proxy instead of CORS |
 | D-42 | 6 | `GET /api/business` tells the UI the time zone |
 | D-43 | 6 | Frontend: react-router only, fetch, plain CSS, error texts translated in the UI |
+| D-44 | 6 | Availability returns the shift and can exclude the caller's own appointment |
+| D-45 | 6 | Admin-only `GET /api/staff/{id}/details` with contact data |
+| D-46 | 6 | Staff and admin UI: role menus, one shared schedule page |
+| D-47 | 6 | Saving a staff member's services keeps assignments to inactive services |
 
 ---
 
@@ -422,3 +426,47 @@ New decisions are appended at the end of each stage.
   ("Sunucuya ulaşılamadı"). Matching English titles couples the UI to the API texts; machine-readable error codes in
   ProblemDetails would remove that and can be added later if needed.
 - **Styling:** one CSS file, mobile first, 44 px touch targets, no UI kit.
+
+### D-44 Availability returns the shift and can exclude the caller's own appointment
+- **Problem 1:** an empty slot list meant either "day off" or "fully booked"; the UI could not tell which.
+  **Chosen:** the response has `shift` (`{ start, end }` or `null`), the UI shows two different messages.
+- **Problem 2:** while rescheduling, the appointment being moved counted as busy, so 10:00 → 10:15 (45-minute service)
+  was not offered although the API's reschedule allows it (the API already ignores the appointment itself).
+  **Chosen:** optional `excludeAppointmentId`. It is honoured only for a signed-in caller who may see that appointment
+  (`AppointmentService.IsVisibleAsync`, the same rule as `GET /api/appointments/{id}`); otherwise it is ignored
+  without an error, so the parameter cannot be used to find out about other people's appointments.
+- Proven by an integration test that fails when the exclusion is removed.
+- **Rejected:** computing the free slots in the browser from the appointment list (customers cannot see other
+  customers' appointments; the rules would exist twice); a separate "reschedule availability" endpoint (same logic twice).
+
+### D-45 Admin-only `GET /api/staff/{id}/details` with contact data
+- `PUT /api/staff/{id}` replaces all fields, including the phone number, but the public `GET /api/staff/{id}` does not
+  return the phone or the email (personal data). Editing from the UI would have wiped the phone number.
+- **Chosen:** a separate admin-only endpoint that adds `email` and `phoneNumber`. The public response stays as it is.
+- **Rejected:** adding the phone to the public response (leaks personal data); a PATCH endpoint (more code and rules
+  for one form).
+
+### D-46 Staff and admin UI: role menus, one shared schedule page
+- The menu and the start page depend on the role; staff and admins land on `/schedule`. `RequireAuth roles` only hides
+  pages, the API still decides.
+- One `SchedulePage` for both roles: the API already filters by the token (staff see their own appointments), admins
+  get a staff filter (`?staff=`) and "show past" (`?past=1`) in the URL.
+- Staff can cancel but not reschedule from the UI (reschedule is a customer/admin flow; the customer chooses the new
+  time). Admins can do both and can open a staff member's appointments when deactivation is refused (409, D-35).
+- Error details from the API (`upcomingAppointments` lists) are turned into Turkish sentences with the count and the
+  first appointments, e.g. why the working hours were not saved.
+- **Rejected:** separate pages per role with copied list code; a calendar grid view (more code, hard on mobile; a
+  day-grouped list is enough for now).
+
+### D-47 Saving a staff member's services keeps assignments to inactive services
+- **Bug found in review:** a staff member offered service X; X was deactivated; the admin pressed "Hizmetleri kaydet"
+  without changes; after X was reactivated the staff member no longer offered it.
+- **Root cause:** `PUT /api/staff/{id}/services` replaced the whole set, but every response (and the UI's service
+  list) contains only active services. A client therefore could never send X back, and the replace deleted it.
+  The deactivation itself did not lose anything; the full-replace rule did, on the next save.
+- **Chosen:** the endpoint replaces only the set of active services; assignments to inactive services are left as
+  they are. The admin details response lists them as `inactiveServices`, and the UI shows them as disabled,
+  checked boxes with a note. Covered by two integration tests (the first fails with the old rule).
+- **Rejected:** fixing only the UI by sending inactive ids back (any other client, e.g. Swagger, would still lose
+  data); deleting assignments when a service is deactivated (reactivation would need a manual re-assignment for
+  every staff member).

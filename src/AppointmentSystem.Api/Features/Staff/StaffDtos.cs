@@ -11,6 +11,20 @@ public record StaffResponse(int Id, string FullName, string? Title, bool IsActiv
 
 public record StaffServiceItem(int Id, string Name);
 
+/// <summary>
+/// Admin view of a staff member, including contact details (needed to edit them without losing data).
+/// <c>InactiveServices</c>: assignments to deactivated services; kept and offered again on reactivation (D-47).
+/// </summary>
+public record StaffDetailsResponse(
+    int Id,
+    string FullName,
+    string Email,
+    string? PhoneNumber,
+    string? Title,
+    bool IsActive,
+    List<StaffServiceItem> Services,
+    List<StaffServiceItem> InactiveServices);
+
 /// <summary>Creates a user with role Staff and the staff profile. Only admins can call this.</summary>
 public record CreateStaffRequest(
     [Required, StringLength(100, MinimumLength = 2)] string FullName,
@@ -28,7 +42,7 @@ public record UpdateStaffRequest(
     [StringLength(100)] string? Title,
     bool IsActive);
 
-/// <summary>Replaces the full list of services this staff member offers.</summary>
+/// <summary>Replaces the list of active services this staff member offers; inactive assignments are kept.</summary>
 public record SetStaffServicesRequest([Required] List<int> ServiceIds);
 
 public record WorkingHoursResponse(DayOfWeek DayOfWeek, TimeOnly StartTime, TimeOnly EndTime);

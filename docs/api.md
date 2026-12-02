@@ -47,8 +47,9 @@ case rules (`SAÇ KESİMİ` = `saç kesimi`). Changing duration or price does no
 | GET | `/api/staff/{id}` | Anon | One staff member with their active services. Inactive → 404 unless admin |
 | POST | `/api/staff` | A | **Only way to create a staff account.** Body: `{ fullName, email, password, phoneNumber?, title? }`. Creates the login (role Staff) and the staff profile in one transaction. 201, 400, 409 |
 | PUT | `/api/staff/{id}` | A | Body: `{ fullName, phoneNumber?, title?, isActive }` |
+| GET | `/api/staff/{id}/details` | A | Like `GET /api/staff/{id}` plus `email`, `phoneNumber` and `inactiveServices` (assignments to deactivated services, D-47). Contact data stays out of the public response. Used by the admin edit form, because `PUT` replaces the phone number (D-45) |
 | DELETE | `/api/staff/{id}` | A | **Deactivate** (soft delete), 204. Hidden from lists, cannot be booked, **cannot log in**. Rows and history stay |
-| PUT | `/api/staff/{id}/services` | A | Body: `{ serviceIds: [..] }`. Replaces the whole list. Unknown or inactive ids → 400 |
+| PUT | `/api/staff/{id}/services` | A | Body: `{ serviceIds: [..] }`. Replaces the list of **active** services. Assignments to inactive services are kept and come back when the service is reactivated (D-47). Unknown ids, or inactive ids that are not assigned → 400 |
 | GET | `/api/staff/{id}/working-hours` | Anon | Weekly schedule, Monday first. Days not listed are days off |
 | PUT | `/api/staff/{id}/working-hours` | A, S (own) | Replaces the whole weekly schedule. Another staff member's schedule → 403 |
 
@@ -73,7 +74,11 @@ Changing the schedule does not move or cancel existing appointments.
 
 | Method | Path | Who | Description |
 |---|---|---|---|
-| GET | `/api/availability?staffId=&serviceId=&date=YYYY-MM-DD` | Anon | Free start times for that local date. 404 if the service is inactive or the staff member is inactive / does not offer it |
+| GET | `/api/availability?staffId=&serviceId=&date=YYYY-MM-DD&excludeAppointmentId=` | Anon | Free start times for that local date and the staff member's shift (`null` on a day off). 404 if the service is inactive or the staff member is inactive / does not offer it |
+
+`excludeAppointmentId` (optional, for rescheduling): that appointment is not counted as busy, so it can move by less
+than its own length (10:00 → 10:15). It is only honoured when the caller is signed in and may see that appointment
+(owner, its staff member, admin); otherwise it is silently ignored, so nobody learns about other people's bookings (D-44).
 
 The result is a snapshot: a slot shown here can be taken by someone else before you book; booking then returns 409.
 
@@ -83,6 +88,7 @@ Example response:
 {
   "date": "2026-12-10",
   "timeZone": "Europe/Istanbul",
+  "shift": { "start": "09:00:00", "end": "18:00:00" },
   "slots": [
     { "start": "2026-12-10T09:00:00+03:00", "end": "2026-12-10T09:45:00+03:00" },
     { "start": "2026-12-10T09:15:00+03:00", "end": "2026-12-10T10:00:00+03:00" }

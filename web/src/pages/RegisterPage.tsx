@@ -1,18 +1,11 @@
-import { useState, type FormEvent, type InputHTMLAttributes } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/endpoints'
 import { useAuth } from '../auth/useAuth'
+import { Field } from '../components/Field'
 import { ErrorBox } from '../components/Status'
 import { safeNext } from '../lib/redirect'
-
-// Same rules as the API (RegisterRequest); checked here first so the user gets Turkish messages per field.
-const e164 = /^\+[1-9]\d{7,14}$/
-
-/** Accepts "0555 123 45 67" and turns it into "+905551234567"; other input is only stripped of spaces. */
-function normalizePhone(value: string) {
-  const compact = value.replace(/[\s()-]/g, '')
-  return /^0\d{10}$/.test(compact) ? `+9${compact}` : compact
-}
+import { compact, emailError, nameError, normalizePhone, passwordError, phoneError } from '../lib/validation'
 
 interface Fields {
   fullName: string
@@ -21,16 +14,13 @@ interface Fields {
   phoneNumber: string
 }
 
-function validate(f: Fields): Partial<Record<keyof Fields, string>> {
-  const errors: Partial<Record<keyof Fields, string>> = {}
-  if (f.fullName.trim().length < 2) errors.fullName = 'Ad soyad en az 2 karakter olmalı.'
-  if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) errors.email = 'Geçerli bir e-posta adresi girin.'
-  if (f.password.length < 8) errors.password = 'Şifre en az 8 karakter olmalı.'
-  if (f.password.length > 128) errors.password = 'Şifre en fazla 128 karakter olabilir.'
-  if (f.phoneNumber && !e164.test(normalizePhone(f.phoneNumber)))
-    errors.phoneNumber = 'Telefonu 05551234567 veya +905551234567 biçiminde girin.'
-  return errors
-}
+const validate = (f: Fields) =>
+  compact({
+    fullName: nameError(f.fullName),
+    email: emailError(f.email),
+    password: passwordError(f.password),
+    phoneNumber: phoneError(f.phoneNumber),
+  })
 
 export function RegisterPage() {
   const { session, login } = useAuth()
@@ -39,7 +29,7 @@ export function RegisterPage() {
   const next = safeNext(params.get('next'))
 
   const [fields, setFields] = useState<Fields>({ fullName: '', email: '', password: '', phoneNumber: '' })
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof Fields, string>>>({})
+  const [fieldErrors, setFieldErrors] = useState<Partial<Fields>>({})
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<unknown>()
 
@@ -77,33 +67,30 @@ export function RegisterPage() {
     }
   }
 
-  const field = (name: keyof Fields, label: string, input: InputHTMLAttributes<HTMLInputElement>) => (
-    <label>
-      {label}
-      <input
-        {...input}
-        value={fields[name]}
-        onChange={set(name)}
-        aria-invalid={fieldErrors[name] ? true : undefined}
-        aria-describedby={fieldErrors[name] ? `${name}-error` : undefined}
-      />
-      {fieldErrors[name] && (
-        <span id={`${name}-error`} className="field-error">
-          {fieldErrors[name]}
-        </span>
-      )}
-    </label>
-  )
-
   return (
     <section className="card narrow">
       <h1>Kayıt ol</h1>
       {error !== undefined && <ErrorBox error={error} />}
       <form onSubmit={submit} className="form" noValidate>
-        {field('fullName', 'Ad soyad', { autoComplete: 'name', maxLength: 100 })}
-        {field('email', 'E-posta', { type: 'email', autoComplete: 'email', maxLength: 256 })}
-        {field('password', 'Şifre (en az 8 karakter)', { type: 'password', autoComplete: 'new-password' })}
-        {field('phoneNumber', 'Telefon (isteğe bağlı)', { type: 'tel', autoComplete: 'tel', placeholder: '05551234567' })}
+        <Field label="Ad soyad" autoComplete="name" maxLength={100} value={fields.fullName} onChange={set('fullName')} error={fieldErrors.fullName} />
+        <Field label="E-posta" type="email" autoComplete="email" maxLength={256} value={fields.email} onChange={set('email')} error={fieldErrors.email} />
+        <Field
+          label="Şifre (en az 8 karakter)"
+          type="password"
+          autoComplete="new-password"
+          value={fields.password}
+          onChange={set('password')}
+          error={fieldErrors.password}
+        />
+        <Field
+          label="Telefon (isteğe bağlı)"
+          type="tel"
+          autoComplete="tel"
+          placeholder="05551234567"
+          value={fields.phoneNumber}
+          onChange={set('phoneNumber')}
+          error={fieldErrors.phoneNumber}
+        />
         <button type="submit" className="button button-primary" disabled={submitting}>
           {submitting ? 'Kaydediliyor…' : 'Kayıt ol'}
         </button>

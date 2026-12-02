@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api/endpoints'
+import { useAuth } from '../auth/useAuth'
 import { ApiError } from '../api/http'
 import type { Appointment } from '../api/types'
 import { useBusiness } from '../business/useBusiness'
@@ -9,17 +10,26 @@ import { Empty, ErrorBox, Loading } from '../components/Status'
 import { dateIn, formatRange } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 
+/** Customers come from and return to their own list; admins to the appointments page. */
+function useBackLink() {
+  const { session } = useAuth()
+  return session?.user.role === 'Admin'
+    ? { to: '/schedule', label: 'Randevular', notice: 'Randevu ertelendi.' }
+    : { to: '/appointments', label: 'Randevularım', notice: 'Randevunuz ertelendi.' }
+}
+
 export function ReschedulePage() {
   const id = Number(useParams().id)
   const appointment = useLoad((signal) => api.appointment(id, signal), `appointment:${id}`)
+  const back = useBackLink()
 
   return (
     <>
       <h1>Randevuyu ertele</h1>
       <p>
-        <Link to="/appointments">← Randevularım</Link>
+        <Link to={back.to}>← {back.label}</Link>
       </p>
-      {appointment.loading && <Loading />}
+      {appointment.loading && !appointment.data && <Loading />}
       {appointment.error !== undefined && <ErrorBox error={appointment.error} onRetry={appointment.reload} />}
       {appointment.data && <RescheduleForm appointment={appointment.data} />}
     </>
@@ -29,6 +39,8 @@ export function ReschedulePage() {
 function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
   const { timeZone } = useBusiness()
   const navigate = useNavigate()
+  const back = useBackLink()
+  const isAdmin = useAuth().session?.user.role === 'Admin'
   const [staffId, setStaffId] = useState(a.staffId)
   const [date, setDate] = useState(() => dateIn(a.start, timeZone))
   const [start, setStart] = useState<string | null>(null)
@@ -50,7 +62,7 @@ function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
     setError(undefined)
     try {
       await api.reschedule(a.id, { start, staffId })
-      navigate('/appointments', { state: { notice: 'Randevunuz ertelendi.' } })
+      navigate(back.to, { state: { notice: back.notice } })
     } catch (err) {
       setError(err)
       setSubmitting(false)
@@ -68,6 +80,7 @@ function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
         <p>
           <strong>{a.serviceName}</strong> · {a.staffName}
         </p>
+        {isAdmin && <p className="muted">Müşteri: {a.customerName}</p>}
         <p>{formatRange(a.start, a.end, timeZone)}</p>
       </section>
 
@@ -75,7 +88,7 @@ function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
         <h2>Yeni zaman</h2>
         <label className="form">
           Personel
-          {staff.loading && <Loading />}
+          {staff.loading && !staff.data && <Loading />}
           {staff.error !== undefined && <ErrorBox error={staff.error} onRetry={staff.reload} />}
           {staff.data && (
             <select
@@ -97,7 +110,7 @@ function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
           )}
         </label>
         <p className="muted">
-          Saatler işletmenin saat dilimindedir ({timeZone}). Mevcut randevunuzun saati dolu görünür.
+          Saatler işletmenin saat dilimindedir ({timeZone}).
         </p>
         <SlotPicker
           staffId={staffId}
@@ -110,6 +123,7 @@ function RescheduleForm({ appointment: a }: { appointment: Appointment }) {
           selected={start}
           onSelect={setStart}
           reloadKey={slotsVersion}
+          reschedule={{ appointmentId: a.id, currentStart: staffId === a.staffId ? a.start : '' }}
         />
       </section>
 

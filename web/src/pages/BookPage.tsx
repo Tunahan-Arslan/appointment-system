@@ -97,7 +97,7 @@ export function BookPage() {
           </div>
         ) : (
           <>
-            {services.loading && <Loading />}
+            {services.loading && !services.data && <Loading />}
             {services.error !== undefined && <ErrorBox error={services.error} onRetry={services.reload} />}
             {services.data?.length === 0 && <Empty>Şu anda sunulan bir hizmet yok.</Empty>}
             <ul className="choices">
@@ -133,7 +133,7 @@ export function BookPage() {
             </div>
           ) : (
             <>
-              {staff.loading && <Loading />}
+              {staff.loading && !staff.data && <Loading />}
               {staff.error !== undefined && <ErrorBox error={staff.error} onRetry={staff.reload} />}
               {staff.data?.length === 0 && <Empty>Bu hizmeti veren personel yok.</Empty>}
               <ul className="choices">

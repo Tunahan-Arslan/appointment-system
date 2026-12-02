@@ -13,16 +13,23 @@ interface Props {
   onSelect: (start: string) => void
   /** Change this number to load the slots again (e.g. after a 409). */
   reloadKey?: number
+  /** Rescheduling: this appointment does not block slots, and its own start time is shown as current. */
+  reschedule?: { appointmentId: number; currentStart: string }
 }
 
 /** Date navigation and the free start times of one staff member for one service. */
-export function SlotPicker({ staffId, serviceId, date, onDateChange, selected, onSelect, reloadKey = 0 }: Props) {
+export function SlotPicker(props: Props) {
+  const { staffId, serviceId, date, onDateChange, selected, onSelect, reloadKey = 0, reschedule } = props
   const { timeZone } = useBusiness()
   const today = todayIn(timeZone)
   const slots = useLoad(
-    (signal) => api.availability(staffId, serviceId, date, signal),
-    `availability:${staffId}:${serviceId}:${date}:${reloadKey}`,
+    (signal) => api.availability(staffId, serviceId, date, reschedule?.appointmentId, signal),
+    `availability:${staffId}:${serviceId}:${date}:${reschedule?.appointmentId}:${reloadKey}`,
   )
+  const isCurrent = (start: string) =>
+    reschedule !== undefined && Date.parse(start) === Date.parse(reschedule.currentStart)
+
+  const shift = slots.data?.shift
 
   return (
     <div className="slot-picker">
@@ -54,26 +61,36 @@ export function SlotPicker({ staffId, serviceId, date, onDateChange, selected, o
           ›
         </button>
       </div>
-      <p className="muted">{formatDay(date)}</p>
+      <p className="muted">
+        {formatDay(date)}
+        {shift && ` · Çalışma saatleri ${shift.start.slice(0, 5)}–${shift.end.slice(0, 5)}`}
+      </p>
 
-      {slots.loading && <Loading text="Müsait saatler yükleniyor…" />}
+      {slots.loading && !slots.data && <Loading text="Müsait saatler yükleniyor…" />}
       {slots.error !== undefined && <ErrorBox error={slots.error} onRetry={slots.reload} />}
-      {slots.data && slots.data.slots.length === 0 && (
-        <Empty>Bu gün için boş saat yok. Başka bir gün seçin.</Empty>
+      {slots.data && !shift && <Empty>Personel bu gün çalışmıyor. Başka bir gün seçin.</Empty>}
+      {slots.data && shift && slots.data.slots.length === 0 && (
+        <Empty>Bu gün için boş saat kalmadı. Başka bir gün seçin.</Empty>
       )}
       {slots.data && slots.data.slots.length > 0 && (
         <div className="slots" role="group" aria-label="Müsait saatler">
-          {slots.data.slots.map((slot) => (
-            <button
-              key={slot.start}
-              type="button"
-              className={`slot${slot.start === selected ? ' selected' : ''}`}
-              aria-pressed={slot.start === selected}
-              onClick={() => onSelect(slot.start)}
-            >
-              {formatTime(slot.start, timeZone)}
-            </button>
-          ))}
+          {slots.data.slots.map((slot) =>
+            isCurrent(slot.start) ? (
+              <button key={slot.start} type="button" className="slot current" disabled title="Mevcut randevu saati">
+                {formatTime(slot.start, timeZone)}
+              </button>
+            ) : (
+              <button
+                key={slot.start}
+                type="button"
+                className={`slot${slot.start === selected ? ' selected' : ''}`}
+                aria-pressed={slot.start === selected}
+                onClick={() => onSelect(slot.start)}
+              >
+                {formatTime(slot.start, timeZone)}
+              </button>
+            ),
+          )}
         </div>
       )}
     </div>

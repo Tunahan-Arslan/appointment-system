@@ -286,11 +286,16 @@ required variables with placeholder values.
   request or the token's expiry ends the session and sends the user to the login page.
 - All times are shown in the business time zone from `GET /api/business` (D-42), never in the browser's zone.
 - `RequireAuth` only hides pages; the API still checks the token and the role on every request.
-- Pages (stage 6a): booking (service → staff → date/slot → confirm; anonymous until confirming), my appointments
+- Customer pages (6a): booking (service → staff → date/slot → confirm; anonymous until confirming), my appointments
   (upcoming / past and cancelled, cancel with a confirm step), reschedule (new time and optionally another staff
-  member), login, register. Staff and admin screens follow in 6b.
-- Known limitation: the availability list counts the appointment being rescheduled as busy, so moving it by less
-  than its own length (e.g. 10:00 → 10:15 for a 45-minute service) is not offered in the UI, although the API allows it.
+  member; the appointment itself is excluded from the busy list, D-44), login, register.
+- Staff and admin pages (6b, D-46): the menu depends on the role and `/` sends staff and admins to `/schedule`.
+  - Staff: `/schedule` (own upcoming appointments grouped by day, cancel), `/my-hours` (own working hours).
+  - Admin: `/schedule` (all appointments, staff filter, cancel and reschedule), `/admin/services` (create, edit,
+    deactivate / activate), `/admin/staff` and `/admin/staff/{id}` (create, edit, services, working hours, deactivate).
+- The availability response includes the shift, so the UI tells "staff member does not work this day" apart from
+  "day is full".
+- `useLoad` keeps the previous data while reloading the same key, so a refresh after saving does not unmount forms.
 
 ### Testing strategy
 

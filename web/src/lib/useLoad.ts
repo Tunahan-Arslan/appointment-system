@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 export interface LoadState<T> {
   data?: T
   error?: unknown
+  /** True while a request runs. After reload() the previous data stays visible meanwhile. */
   loading: boolean
   reload: () => void
 }
@@ -14,7 +15,7 @@ export interface LoadState<T> {
  */
 export function useLoad<T>(load: ((signal: AbortSignal) => Promise<T>) | null, key: string): LoadState<T> {
   const [version, setVersion] = useState(0)
-  const [result, setResult] = useState<{ key: string; data?: T; error?: unknown }>()
+  const [result, setResult] = useState<{ key: string; requestKey: string; data?: T; error?: unknown }>()
 
   // Keep the latest function without restarting the request on every render.
   const loadRef = useRef(load)
@@ -29,18 +30,18 @@ export function useLoad<T>(load: ((signal: AbortSignal) => Promise<T>) | null, k
     if (requestKey === null || !run) return
     const controller = new AbortController()
     run(controller.signal).then(
-      (data) => !controller.signal.aborted && setResult({ key: requestKey, data }),
-      (error) => !controller.signal.aborted && setResult({ key: requestKey, error }),
+      (data) => !controller.signal.aborted && setResult({ key, requestKey, data }),
+      (error) => !controller.signal.aborted && setResult({ key, requestKey, error }),
     )
     return () => controller.abort()
-  }, [requestKey])
+    // `key` is part of `requestKey`.
+  }, [requestKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A result belongs to one key; while the current key has no result yet, we are loading.
-  const current = result?.key === requestKey ? result : undefined
-  return {
-    data: current?.data,
-    error: current?.error,
-    loading: requestKey !== null && current === undefined,
-    reload: () => setVersion((v) => v + 1),
+  if (requestKey === null) return { loading: false, reload: () => {} }
+  if (result?.requestKey === requestKey) {
+    return { data: result.data, error: result.error, loading: false, reload: () => setVersion((v) => v + 1) }
   }
+  // Reloading the same key keeps showing the previous data; a new key starts empty.
+  const stale = result?.key === key ? result.data : undefined
+  return { data: stale, loading: true, reload: () => setVersion((v) => v + 1) }
 }

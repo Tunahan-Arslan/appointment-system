@@ -137,6 +137,10 @@ a {
   margin: 1.5rem auto;
 }
 
+.card > h1:first-child {
+  margin-top: 0;
+}
+
 .list {
   list-style: none;
   margin: 0;
@@ -365,6 +369,12 @@ input[aria-invalid='true'] {
   border-color: var(--accent);
 }
 
+.slot.current {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: default;
+}
+
 .slot.selected {
   background: var(--accent);
   border-color: var(--accent);
@@ -432,4 +442,87 @@ input[aria-invalid='true'] {
 
 .alert-info {
   background: var(--info-soft);
+}
+
+/* Staff and admin screens */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.filters label:not(.checkbox) {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 500;
+  min-width: 220px;
+}
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.checkbox input {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.checkbox-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.75rem;
+}
+
+.inactive {
+  opacity: 0.7;
+}
+
+.hours {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.hours-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 8px;
+}
+
+.hours-row-invalid {
+  background: var(--danger-soft);
+}
+
+.hours-row .checkbox {
+  min-width: 140px;
+}
+
+.hours-times {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hours-times input {
+  width: 7.5rem;
 }
