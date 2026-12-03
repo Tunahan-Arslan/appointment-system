@@ -260,6 +260,9 @@ the shell scripts in the workflow (`bash -n`). The first CI run is the real test
   with initials avatars, 3 Saat), an "Özet" card with the total and "Randevuyu onayla" (sticky on wide screens,
   below the steps on mobile). Other pages: small purple header, status badges, skeleton loaders, empty and error
   states, a celebration after booking ("Randevun oluşturuldu. Görüşmek üzere!").
+- Narrow screens (< 720px): the top menu is a "Menü" disclosure button (`aria-expanded`, closes on Escape with
+  focus back on the button, on navigation and on logout) that opens a full-width list of 44px items, for all
+  three roles and visitors. From 720px up the one-row menu is unchanged.
 - New components: `Page`, `Avatar`; `Status` rewritten (skeletons, empty state, alerts with icons, celebration).
   Behaviour, API calls and permissions unchanged.
 - Demo data (D-55, D-56): `Features/Demo/DemoDataSeeder.cs`, switched on with `Database:SeedDemoData` and a

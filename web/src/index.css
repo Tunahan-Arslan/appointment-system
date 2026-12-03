@@ -241,6 +241,86 @@ main:focus {
   opacity: 0.9;
 }
 
+/* Menu toggle: only on narrow screens; wide screens keep the one-row menu above unchanged. */
+.nav-toggle {
+  display: none;
+}
+
+@media (max-width: 719.98px) {
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 1rem;
+    border: 2px solid rgb(255 255 255 / 35%);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--on-primary);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .nav-toggle[aria-expanded='true'] {
+    background: var(--surface);
+    border-color: var(--surface);
+    color: var(--primary);
+  }
+
+  .nav-toggle-icon {
+    display: inline-grid;
+    gap: 4px;
+    width: 18px;
+  }
+
+  .nav-toggle-icon span {
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    transition: transform 0.2s var(--ease), opacity 0.2s var(--ease);
+  }
+
+  /* The three bars turn into an X while the menu is open. */
+  .nav-toggle[aria-expanded='true'] .nav-toggle-icon span:nth-child(1) {
+    transform: translateY(6px) rotate(45deg);
+  }
+
+  .nav-toggle[aria-expanded='true'] .nav-toggle-icon span:nth-child(2) {
+    opacity: 0;
+  }
+
+  .nav-toggle[aria-expanded='true'] .nav-toggle-icon span:nth-child(3) {
+    transform: translateY(-6px) rotate(-45deg);
+  }
+
+  /* Closed: hidden (also from the keyboard). Open: a full-width list below the brand row. */
+  .nav {
+    display: none;
+  }
+
+  .nav.nav-open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    width: 100%;
+    padding-top: 0.5rem;
+    animation: rise-in 0.25s var(--ease) backwards;
+  }
+
+  .nav-open .nav-link {
+    justify-content: flex-start;
+  }
+
+  .nav-open .nav-user {
+    margin-top: 0.5rem;
+    padding: 0.75rem 1rem 0.25rem;
+    border-top: 1px solid rgb(255 255 255 / 25%);
+  }
+}
+
 /* Page header: a purple band that continues the top bar. */
 
 .page-header {
