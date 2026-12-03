@@ -67,7 +67,7 @@ The interface is in Turkish. All names and contact details shown are made up.
     <th width="50%">Slot taken by someone else (409)</th>
   </tr>
   <tr>
-    <td valign="top"><img src="docs/screenshots/my-appointments.png" alt="An upcoming and a cancelled appointment"></td>
+    <td valign="top"><img src="docs/screenshots/my-appointments.png" alt="Booking confirmation above upcoming and cancelled appointments"></td>
     <td valign="top"><img src="docs/screenshots/conflict.png" alt="Message shown when the chosen time was just taken"></td>
   </tr>
 </table>
