@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using AppointmentSystem.Api.Common;
 using AppointmentSystem.Api.Features.Appointments;
 using AppointmentSystem.Api.Features.Auth;
+using AppointmentSystem.Api.Features.Demo;
 using AppointmentSystem.Api.Features.Services;
 using AppointmentSystem.Api.Features.Staff;
 using AppointmentSystem.Api.Notifications;
@@ -30,6 +31,8 @@ builder.Services.AddScoped<ServiceCatalog>();
 builder.Services.AddScoped<StaffDirectory>();
 builder.Services.AddScoped<AppointmentService>();
 builder.Services.AddNotifications(); // mock WhatsApp sender by default (D-53)
+builder.Services.AddOptions<DemoDataOptions>().BindConfiguration(DemoDataOptions.SectionName);
+builder.Services.AddScoped<DemoDataSeeder>();
 
 builder.Services.AddControllers()
     // Enums as names in JSON ("Monday" instead of 1). Numbers are still accepted as input.
@@ -53,6 +56,12 @@ using (var scope = app.Services.CreateScope())
 
     // Create the first admin from configuration if there is none yet.
     await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync();
+
+    // Optional sample data, off by default; only fills a database without any services (D-55).
+    if (app.Configuration.GetValue<bool>(DemoDataSeeder.EnabledKey))
+    {
+        await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+    }
 }
 
 // First, so everything after it (rate limiter, logging) sees the real client IP. Only trusted proxies count (D-49).

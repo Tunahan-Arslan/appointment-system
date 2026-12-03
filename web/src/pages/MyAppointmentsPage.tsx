@@ -6,10 +6,11 @@ import { Empty, ErrorBox, Loading, Notice } from '../components/Status'
 import { isUpcoming } from '../lib/appointments'
 import { useFlashNotice } from '../lib/useFlashNotice'
 import { useLoad } from '../lib/useLoad'
+import { Page } from '../components/Page'
 
 /** The customer's own appointments. */
 export function MyAppointmentsPage() {
-  const [notice, setNotice] = useFlashNotice()
+  const [notice, setNotice, celebrate] = useFlashNotice()
   const appointments = useLoad((signal) => api.appointments({}, signal), 'appointments')
 
   // "Now" is taken when the page opens; the API checks the real time on every change anyway.
@@ -18,9 +19,8 @@ export function MyAppointmentsPage() {
   const past = appointments.data?.filter((a) => !isUpcoming(a, now)).reverse() ?? []
 
   return (
-    <>
-      <h1>Randevularım</h1>
-      {notice && <Notice>{notice}</Notice>}
+    <Page title="Randevularım">
+      {notice && <Notice celebrate={celebrate}>{notice}</Notice>}
       {appointments.loading && !appointments.data && <Loading />}
       {appointments.error !== undefined && <ErrorBox error={appointments.error} onRetry={appointments.reload} />}
 
@@ -62,6 +62,6 @@ export function MyAppointmentsPage() {
           )}
         </>
       )}
-    </>
+    </Page>
   )
 }

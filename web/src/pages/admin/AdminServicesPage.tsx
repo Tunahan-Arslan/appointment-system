@@ -6,6 +6,7 @@ import { Empty, ErrorBox, Loading, Notice } from '../../components/Status'
 import { formatDuration, formatPrice } from '../../lib/format'
 import { useLoad } from '../../lib/useLoad'
 import { compact, nameError } from '../../lib/validation'
+import { Page } from '../../components/Page'
 
 /** Admin: list (including inactive), create, edit, deactivate and reactivate services. */
 export function AdminServicesPage() {
@@ -20,8 +21,7 @@ export function AdminServicesPage() {
   }
 
   return (
-    <>
-      <h1>Hizmetler</h1>
+    <Page title="Hizmetler" width="wide">
       {notice && <Notice>{notice}</Notice>}
 
       {editing === 'new' ? (
@@ -67,7 +67,7 @@ export function AdminServicesPage() {
           ),
         )}
       </ul>
-    </>
+    </Page>
   )
 }
 

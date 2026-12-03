@@ -28,14 +28,18 @@ export function Layout() {
 
   return (
     <>
-      <header className="header">
-        <div className="container header-inner">
+      <a className="skip-link" href="#main">
+        İçeriğe geç
+      </a>
+      <header className="topbar">
+        <div className="container container-wide topbar-inner">
           <Link to="/" className="brand">
+            <span className="brand-mark" aria-hidden="true" />
             Randevu
           </Link>
           <nav className="nav" aria-label="Ana menü">
             {menus[user?.role ?? 'Anonymous'].map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.to === '/'}>
+              <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
                 {item.label}
               </NavLink>
             ))}
@@ -43,22 +47,26 @@ export function Layout() {
               <>
                 <span className="nav-user">
                   {user.fullName}
-                  {user.role !== 'Customer' && <span className="muted"> ({roleNames[user.role]})</span>}
+                  {user.role !== 'Customer' && <span className="nav-role"> · {roleNames[user.role]}</span>}
                 </span>
-                <button type="button" className="link-button" onClick={logout}>
+                <button type="button" className="nav-link nav-button" onClick={logout}>
                   Çıkış
                 </button>
               </>
             ) : (
               <>
-                <NavLink to="/login">Giriş</NavLink>
-                <NavLink to="/register">Kayıt ol</NavLink>
+                <NavLink to="/login" className="nav-link">
+                  Giriş
+                </NavLink>
+                <NavLink to="/register" className="nav-link nav-link-accent">
+                  Kayıt ol
+                </NavLink>
               </>
             )}
           </nav>
         </div>
       </header>
-      <main className="container">
+      <main id="main" tabIndex={-1}>
         <Outlet />
       </main>
     </>

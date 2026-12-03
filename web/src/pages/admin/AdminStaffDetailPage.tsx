@@ -9,6 +9,7 @@ import { WorkingHoursEditor } from '../../components/WorkingHoursEditor'
 import { useFlashNotice } from '../../lib/useFlashNotice'
 import { useLoad } from '../../lib/useLoad'
 import { compact, nameError, normalizePhone, phoneError } from '../../lib/validation'
+import { Page } from '../../components/Page'
 
 /** Admin: one staff member's details, status, services and working hours. */
 export function AdminStaffDetailPage() {
@@ -22,15 +23,11 @@ export function AdminStaffDetailPage() {
   }
 
   return (
-    <>
-      <p>
-        <Link to="/admin/staff">← Personel</Link>
-      </p>
+    <Page title={details.data?.fullName ?? 'Personel'} back={{ to: '/admin/staff', label: 'Personel' }}>
       {details.loading && !details.data && <Loading />}
       {details.error !== undefined && <ErrorBox error={details.error} onRetry={details.reload} />}
       {details.data && (
         <>
-          <h1>{details.data.fullName}</h1>
           {notice && <Notice>{notice}</Notice>}
           <section className="card">
             <h2>Bilgiler</h2>
@@ -50,7 +47,7 @@ export function AdminStaffDetailPage() {
           </section>
         </>
       )}
-    </>
+    </Page>
   )
 }
 

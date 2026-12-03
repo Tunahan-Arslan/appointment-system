@@ -66,7 +66,7 @@ export function SlotPicker(props: Props) {
         {shift && ` · Çalışma saatleri ${shift.start.slice(0, 5)}–${shift.end.slice(0, 5)}`}
       </p>
 
-      {slots.loading && !slots.data && <Loading text="Müsait saatler yükleniyor…" />}
+      {slots.loading && !slots.data && <Loading text="Müsait saatler yükleniyor…" kind="slots" />}
       {slots.error !== undefined && <ErrorBox error={slots.error} onRetry={slots.reload} />}
       {slots.data && !shift && <Empty>Personel bu gün çalışmıyor. Başka bir gün seçin.</Empty>}
       {slots.data && shift && slots.data.slots.length === 0 && (

@@ -9,6 +9,7 @@ import { groupByDay, isUpcoming } from '../lib/appointments'
 import { dateIn, formatDay } from '../lib/format'
 import { useFlashNotice } from '../lib/useFlashNotice'
 import { useLoad } from '../lib/useLoad'
+import { Page } from '../components/Page'
 
 /**
  * Appointments for staff (their own; the API filters by the token) and admins (all, or one staff member).
@@ -51,8 +52,7 @@ export function SchedulePage() {
   }
 
   return (
-    <>
-      <h1>{isAdmin ? 'Randevular' : 'Randevularım'}</h1>
+    <Page title={isAdmin ? 'Randevular' : 'Randevularım'} width="wide">
 
       <div className="filters">
         {isAdmin && (
@@ -113,6 +113,6 @@ export function SchedulePage() {
           )}
         </section>
       )}
-    </>
+    </Page>
   )
 }

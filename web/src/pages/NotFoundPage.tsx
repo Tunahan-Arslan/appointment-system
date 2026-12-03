@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
+import { Page } from '../components/Page'
+import { Empty } from '../components/Status'
 
 export function NotFoundPage() {
   return (
-    <section className="card narrow">
-      <h1>Sayfa bulunamadı</h1>
-      <p>
-        <Link to="/">Ana sayfaya dönün</Link>.
-      </p>
-    </section>
+    <Page title="Sayfa bulunamadı" width="narrow">
+      <Empty>
+        Aradığınız sayfa yok. <Link to="/">Ana sayfaya dönün</Link>.
+      </Empty>
+    </Page>
   )
 }

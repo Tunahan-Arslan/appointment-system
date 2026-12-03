@@ -33,6 +33,9 @@ services:
       SeedAdmin__Password: ${SEED_ADMIN_PASSWORD:-}
       # Creates / updates the database schema when the API starts (D-48).
       Database__MigrateOnStartup: "true"
+      # Optional sample data for an empty database (D-55). Off unless SEED_DEMO_DATA=true in .env.
+      Database__SeedDemoData: ${SEED_DEMO_DATA:-false}
+      DemoData__Password: ${DEMO_PASSWORD:-}
       # Forwarded headers are accepted only from the web container (fixed address below, D-49).
       ReverseProxy__KnownProxies__0: 172.30.0.10
     depends_on:

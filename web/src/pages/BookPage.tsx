@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/endpoints'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/useAuth'
 import { useBusiness } from '../business/useBusiness'
+import { Avatar } from '../components/Avatar'
+import { Page } from '../components/Page'
 import { SlotPicker } from '../components/SlotPicker'
 import { Empty, ErrorBox, Loading } from '../components/Status'
 import { formatDuration, formatPrice, formatRange, todayIn } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 
 /**
- * Booking in four steps: service → staff member → date and time → confirm.
+ * Booking: 1. service, 2. staff member, 3. date and time, with a summary card that confirms.
  * The selections live in the URL (?service=&staff=&date=&start=), so a reload or the way through the
  * login page keeps them.
  */
@@ -36,6 +38,7 @@ export function BookPage() {
 
   const service = services.data?.find((s) => s.id === serviceId)
   const staffMember = staff.data?.find((s) => s.id === staffId)
+  const ready = Boolean(service && staffMember && start)
 
   /** Changes some selections; `undefined` removes one. Later steps are reset by the caller. */
   function select(changes: Record<string, string | undefined>, replace = false) {
@@ -59,7 +62,7 @@ export function BookPage() {
     setError(undefined)
     try {
       await api.book({ serviceId, staffId, start, notes: notes.trim() || undefined })
-      navigate('/appointments', { state: { notice: 'Randevunuz oluşturuldu.' } })
+      navigate('/appointments', { state: { notice: 'Randevun oluşturuldu. Görüşmek üzere!', celebrate: true } })
     } catch (err) {
       setError(err)
       setSubmitting(false)
@@ -74,121 +77,110 @@ export function BookPage() {
 
   const loginLink = `/login?next=${encodeURIComponent(location.pathname + location.search)}`
   const registerLink = `/register?next=${encodeURIComponent(location.pathname + location.search)}`
+  const end = service && start ? new Date(Date.parse(start) + service.durationMinutes * 60_000).toISOString() : null
 
   return (
-    <>
-      <h1>Randevu al</h1>
-
-      {/* Step 1: service */}
-      <section className="card">
-        <h2>1. Hizmet</h2>
-        {service ? (
-          <div className="summary">
-            <div>
-              <strong>{service.name}</strong>
-              <span className="muted">
-                {' '}
-                · {formatDuration(service.durationMinutes)} · {formatPrice(service.price)}
-              </span>
-            </div>
-            <button type="button" className="link-button" onClick={() => select({ service: undefined, staff: undefined, start: undefined })}>
-              Değiştir
-            </button>
-          </div>
-        ) : (
-          <>
-            {services.loading && !services.data && <Loading />}
+    <Page hero width="wide" title="Saçın için doğru saati seç!" subtitle="Hizmeti, ustanı ve saatini seç, randevun hazır.">
+      <div className="book-layout">
+        <div className="book-steps">
+          <Step n={1} title="Hizmet" done={Boolean(service)}>
+            {services.loading && !services.data && <Loading text="Hizmetler yükleniyor…" />}
             {services.error !== undefined && <ErrorBox error={services.error} onRetry={services.reload} />}
             {services.data?.length === 0 && <Empty>Şu anda sunulan bir hizmet yok.</Empty>}
-            <ul className="choices">
+            <ul className="options options-services">
               {services.data?.map((s) => (
                 <li key={s.id}>
-                  <button type="button" className="choice" onClick={() => select({ service: String(s.id), staff: undefined, start: undefined })}>
-                    <strong>{s.name}</strong>
-                    <span className="muted">
-                      {formatDuration(s.durationMinutes)} · {formatPrice(s.price)}
-                    </span>
-                    {s.description && <span className="choice-description">{s.description}</span>}
+                  <button
+                    type="button"
+                    className="option"
+                    aria-pressed={s.id === serviceId}
+                    onClick={() => s.id !== serviceId && select({ service: String(s.id), staff: undefined, start: undefined })}
+                  >
+                    <span className="option-title">{s.name}</span>
+                    <span className="option-meta">{formatDuration(s.durationMinutes)}</span>
+                    <span className="option-price">{formatPrice(s.price)}</span>
+                    {s.description && <span className="option-description">{s.description}</span>}
                   </button>
                 </li>
               ))}
             </ul>
-          </>
-        )}
-      </section>
+          </Step>
 
-      {/* Step 2: staff member */}
-      {service && (
-        <section className="card">
-          <h2>2. Personel</h2>
-          {staffMember ? (
-            <div className="summary">
-              <div>
-                <strong>{staffMember.fullName}</strong>
-                {staffMember.title && <span className="muted"> · {staffMember.title}</span>}
-              </div>
-              <button type="button" className="link-button" onClick={() => select({ staff: undefined, start: undefined })}>
-                Değiştir
-              </button>
+          <Step n={2} title="Personel" done={Boolean(staffMember)}>
+            {!service && <p className="step-hint">Önce bir hizmet seç.</p>}
+            {service && (
+              <>
+                {staff.loading && !staff.data && <Loading text="Personel yükleniyor…" count={2} />}
+                {staff.error !== undefined && <ErrorBox error={staff.error} onRetry={staff.reload} />}
+                {staff.data?.length === 0 && <Empty>Bu hizmeti veren personel yok.</Empty>}
+                <ul className="options options-staff">
+                  {staff.data?.map((s) => (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        className="option option-person"
+                        aria-pressed={s.id === staffId}
+                        onClick={() => s.id !== staffId && select({ staff: String(s.id), start: undefined })}
+                      >
+                        <Avatar name={s.fullName} />
+                        <span className="option-person-text">
+                          <span className="option-title">{s.fullName}</span>
+                          {s.title && <span className="option-meta">{s.title}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Step>
+
+          <Step n={3} title="Saat" done={Boolean(start)}>
+            {!(service && staffMember) && <p className="step-hint">Hizmet ve personel seçince boş saatler burada görünür.</p>}
+            {service && staffMember && (
+              <>
+                <p className="muted small">Saatler işletmenin saat dilimindedir ({timeZone}).</p>
+                <SlotPicker
+                  staffId={staffMember.id}
+                  serviceId={service.id}
+                  date={date}
+                  onDateChange={(d) => select({ date: d, start: undefined }, true)}
+                  selected={start}
+                  onSelect={(s) => select({ start: s }, true)}
+                  reloadKey={slotsVersion}
+                />
+              </>
+            )}
+          </Step>
+        </div>
+
+        <aside className="card summary-card" aria-labelledby="summary-title">
+          <h2 id="summary-title">Özet</h2>
+          <dl className="summary-list">
+            <div>
+              <dt>Hizmet</dt>
+              <dd>{service?.name ?? <span className="muted">Seçilmedi</span>}</dd>
             </div>
-          ) : (
-            <>
-              {staff.loading && !staff.data && <Loading />}
-              {staff.error !== undefined && <ErrorBox error={staff.error} onRetry={staff.reload} />}
-              {staff.data?.length === 0 && <Empty>Bu hizmeti veren personel yok.</Empty>}
-              <ul className="choices">
-                {staff.data?.map((s) => (
-                  <li key={s.id}>
-                    <button type="button" className="choice" onClick={() => select({ staff: String(s.id), start: undefined })}>
-                      <strong>{s.fullName}</strong>
-                      {s.title && <span className="muted">{s.title}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
-      {/* Step 3: date and time */}
-      {service && staffMember && (
-        <section className="card">
-          <h2>3. Tarih ve saat</h2>
-          <p className="muted">Saatler işletmenin saat dilimindedir ({timeZone}).</p>
-          <SlotPicker
-            staffId={staffMember.id}
-            serviceId={service.id}
-            date={date}
-            onDateChange={(d) => select({ date: d, start: undefined }, true)}
-            selected={start}
-            onSelect={(s) => select({ start: s }, true)}
-            reloadKey={slotsVersion}
-          />
-        </section>
-      )}
-
-      {error !== undefined && <ErrorBox error={error} />}
-
-      {/* Step 4: confirm */}
-      {service && staffMember && start && (
-        <section className="card confirm">
-          <h2>4. Onay</h2>
-          <dl className="details">
-            <dt>Hizmet</dt>
-            <dd>{service.name}</dd>
-            <dt>Personel</dt>
-            <dd>{staffMember.fullName}</dd>
-            <dt>Zaman</dt>
-            <dd>{formatRange(start, new Date(Date.parse(start) + service.durationMinutes * 60_000).toISOString(), timeZone)}</dd>
-            <dt>Ücret</dt>
-            <dd>{formatPrice(service.price)}</dd>
+            <div>
+              <dt>Personel</dt>
+              <dd>{staffMember?.fullName ?? <span className="muted">Seçilmedi</span>}</dd>
+            </div>
+            <div>
+              <dt>Saat</dt>
+              <dd>{start && end ? formatRange(start, end, timeZone) : <span className="muted">Seçilmedi</span>}</dd>
+            </div>
           </dl>
+          <p className="summary-price">
+            <span>Ücret</span>
+            <strong>{service ? formatPrice(service.price) : '—'}</strong>
+          </p>
+
+          {error !== undefined && <ErrorBox error={error} />}
 
           {!session && (
-            <p>
-              Randevuyu onaylamak için <Link to={loginLink}>giriş yapın</Link> ya da{' '}
-              <Link to={registerLink}>kayıt olun</Link>. Seçimleriniz korunur.
+            <p className="summary-note">
+              Onaylamak için <Link to={loginLink}>giriş yap</Link> ya da <Link to={registerLink}>kayıt ol</Link>.
+              Seçimlerin korunur.
             </p>
           )}
           {session && session.user.role !== 'Customer' && (
@@ -196,17 +188,40 @@ export function BookPage() {
           )}
           {session?.user.role === 'Customer' && (
             <div className="form">
-              <label>
-                Not (isteğe bağlı)
-                <textarea value={notes} maxLength={500} rows={2} onChange={(e) => setNotes(e.target.value)} />
-              </label>
-              <button type="button" className="button button-primary" disabled={submitting} onClick={confirm}>
+              {ready && (
+                <label>
+                  Not (isteğe bağlı)
+                  <textarea value={notes} maxLength={500} rows={2} onChange={(e) => setNotes(e.target.value)} />
+                </label>
+              )}
+              <button
+                type="button"
+                className="button button-primary button-block"
+                disabled={!ready || submitting}
+                onClick={confirm}
+              >
                 {submitting ? 'Kaydediliyor…' : 'Randevuyu onayla'}
               </button>
+              {!ready && <p className="muted small">Hizmet, personel ve saat seçince onaylayabilirsin.</p>}
             </div>
           )}
-        </section>
-      )}
-    </>
+        </aside>
+      </div>
+    </Page>
+  )
+}
+
+function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: ReactNode }) {
+  return (
+    <section className="card step" aria-labelledby={`step-${n}`}>
+      <h2 id={`step-${n}`} className="step-title">
+        <span className={`step-number${done ? ' step-number-done' : ''}`} aria-hidden="true">
+          {done ? '✓' : n}
+        </span>
+        <span className="visually-hidden">Adım {n}: </span>
+        {title}
+      </h2>
+      {children}
+    </section>
   )
 }

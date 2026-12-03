@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { ErrorBox } from '../components/Status'
 import { safeNext } from '../lib/redirect'
+import { Page } from '../components/Page'
 
 export function LoginPage() {
   const { session, ended, login } = useAuth()
@@ -31,8 +32,8 @@ export function LoginPage() {
   }
 
   return (
-    <section className="card narrow">
-      <h1>Giriş yap</h1>
+    <Page title="Giriş yap" subtitle="Randevularını görmek ve yeni randevu almak için." width="narrow">
+      <section className="card">
       {ended === 'expired' && <p className="alert alert-info">Oturumunuzun süresi doldu. Lütfen tekrar giriş yapın.</p>}
       {error !== undefined && <ErrorBox error={error} />}
       <form onSubmit={submit} className="form">
@@ -57,6 +58,7 @@ export function LoginPage() {
       <p className="muted">
         Hesabınız yok mu? <Link to={`/register?next=${encodeURIComponent(next)}`}>Kayıt olun</Link>
       </p>
-    </section>
+      </section>
+    </Page>
   )
 }

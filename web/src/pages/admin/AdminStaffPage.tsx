@@ -5,6 +5,7 @@ import { Field } from '../../components/Field'
 import { Empty, ErrorBox, Loading } from '../../components/Status'
 import { useLoad } from '../../lib/useLoad'
 import { compact, emailError, nameError, normalizePhone, passwordError, phoneError } from '../../lib/validation'
+import { Page } from '../../components/Page'
 
 /** Admin: all staff members (including inactive) and the only way to create a staff account (D-32). */
 export function AdminStaffPage() {
@@ -12,8 +13,7 @@ export function AdminStaffPage() {
   const [creating, setCreating] = useState(false)
 
   return (
-    <>
-      <h1>Personel</h1>
+    <Page title="Personel" width="wide">
       {creating ? (
         <section className="card">
           <h2>Yeni personel</h2>
@@ -51,7 +51,7 @@ export function AdminStaffPage() {
           </li>
         ))}
       </ul>
-    </>
+    </Page>
   )
 }
 

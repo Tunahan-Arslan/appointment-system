@@ -1,6 +1,7 @@
 import { useAuth } from '../auth/useAuth'
 import { Empty } from '../components/Status'
 import { WorkingHoursEditor } from '../components/WorkingHoursEditor'
+import { Page } from '../components/Page'
 
 /** A staff member edits their own weekly schedule (the API allows only their own). */
 export function MyHoursPage() {
@@ -8,11 +9,10 @@ export function MyHoursPage() {
   const staffId = session?.user.staffId
 
   return (
-    <>
-      <h1>Çalışma saatlerim</h1>
+    <Page title="Çalışma saatlerim">
       <section className="card">
         {staffId ? <WorkingHoursEditor staffId={staffId} /> : <Empty>Hesabınıza bağlı bir personel kaydı yok.</Empty>}
       </section>
-    </>
+    </Page>
   )
 }

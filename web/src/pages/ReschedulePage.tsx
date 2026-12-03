@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { api } from '../api/endpoints'
 import { useAuth } from '../auth/useAuth'
 import { ApiError } from '../api/http'
@@ -9,6 +9,7 @@ import { SlotPicker } from '../components/SlotPicker'
 import { Empty, ErrorBox, Loading } from '../components/Status'
 import { dateIn, formatRange } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
+import { Page } from '../components/Page'
 
 /** Customers come from and return to their own list; admins to the appointments page. */
 function useBackLink() {
@@ -24,15 +25,11 @@ export function ReschedulePage() {
   const back = useBackLink()
 
   return (
-    <>
-      <h1>Randevuyu ertele</h1>
-      <p>
-        <Link to={back.to}>← {back.label}</Link>
-      </p>
+    <Page title="Randevuyu ertele" back={{ to: back.to, label: back.label }}>
       {appointment.loading && !appointment.data && <Loading />}
       {appointment.error !== undefined && <ErrorBox error={appointment.error} onRetry={appointment.reload} />}
       {appointment.data && <RescheduleForm appointment={appointment.data} />}
-    </>
+    </Page>
   )
 }
 

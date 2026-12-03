@@ -10,7 +10,8 @@
 | 5 | Appointment logic, double-booking prevention, concurrency test | ✅ Done |
 | 6 | React frontend | ✅ Done |
 | 7 | Docker Compose, GitHub Actions, README | ✅ Done (CI green, including the Docker job) |
-| 8 | WhatsApp notification (interface + mock sender) | ✅ Done (awaiting review) |
+| 8 | WhatsApp notification (interface + mock sender) | ✅ Done |
+| 9 | UI redesign, optional demo data | ✅ Done (awaiting review) |
 
 ## Stage 0: Tool and version check
 
@@ -251,3 +252,32 @@ the shell scripts in the workflow (`bash -n`). The first CI run is the real test
 2. In the API console: three lines `[MOCK WhatsApp, not sent] ...` with Turkish texts and `+**********xx`.
 3. Register a customer **without** a phone number and do the same: everything works, no `[MOCK WhatsApp` lines.
 4. With Docker: `docker compose logs api` shows the same lines.
+
+## Stage 9: UI redesign and optional demo data
+
+- New look on every page (D-57, D-58): Outfit font bundled from `@fontsource/outfit`, purple / yellow theme,
+  28px radius. Booking page: purple hero with a floating decoration, numbered step cards (1 Hizmet, 2 Personel
+  with initials avatars, 3 Saat), an "Özet" card with the total and "Randevuyu onayla" (sticky on wide screens,
+  below the steps on mobile). Other pages: small purple header, status badges, skeleton loaders, empty and error
+  states, a celebration after booking ("Randevun oluşturuldu. Görüşmek üzere!").
+- New components: `Page`, `Avatar`; `Status` rewritten (skeletons, empty state, alerts with icons, celebration).
+  Behaviour, API calls and permissions unchanged.
+- Demo data (D-55, D-56): `Features/Demo/DemoDataSeeder.cs`, switched on with `Database:SeedDemoData` and a
+  `DemoData:Password`; Compose `SEED_DEMO_DATA` / `DEMO_PASSWORD`.
+- Tests: 3 integration tests (empty database is filled and the accounts can log in; a second run adds nothing;
+  no password → nothing added + warning). The re-run test was checked against a seeder without the "has services"
+  guard: it failed.
+- Checked in the browser (throw-away database, demo data on): full booking as a demo customer with the
+  celebration, mobile width 375px (no horizontal scroll, smallest touch target 44px, summary below the steps),
+  keyboard focus ring, admin staff and schedule pages, 404 empty state. Reduced motion was checked by reading the
+  CSS rule, not by switching the OS setting.
+- Checks: 41 unit + 113 integration tests pass (`dotnet test -c Release`); `npm run lint` and `npm run build` clean.
+
+### Try it
+
+1. On a new, empty database: `dotnet user-secrets set "DemoData:Password" "<demo-password>" --project src/AppointmentSystem.Api`
+   and `dotnet user-secrets set "Database:SeedDemoData" "true" --project src/AppointmentSystem.Api`, then start the API.
+   The console says `Demo data added: 5 services, 3 staff members, 3 customers, 7 appointments.`
+2. Log in as `ayse.demir@example.com` with the demo password, book a time and watch the celebration.
+3. Turn on "reduce motion" in the OS (Windows: Settings → Accessibility → Visual effects → Animation effects off)
+   and reload: no movement.

@@ -560,3 +560,47 @@ New decisions are appended at the end of each stage.
   the dispatcher's log output for the full number.
 - **Note:** the logged text contains the customer's name. Acceptable for a development log; a production setup
   would log only the kind and the appointment id.
+
+### D-55 Optional demo data, created through the application services
+- **Chosen:** `DemoDataSeeder` (`Features/Demo`) runs at startup only when `Database:SeedDemoData` is `true`
+  (default `false`; Compose: `SEED_DEMO_DATA`) **and** the database has no services at all. It creates 5 services,
+  3 staff members with services and working hours, 3 customers and 7 appointments on the coming working days.
+- **Through the real services (product owner's choice):** `ServiceCatalog`, `StaffDirectory`, `AuthService` and
+  `AppointmentService.BookAsync` as an admin caller. Working hours, the slot grid, overlaps, "not in the past" and
+  the row locks apply exactly as for a user. A booking a rule rejects is logged and skipped, never forced.
+- **Never touches a database in use:** any existing service stops it; a second guard skips it when one of the demo
+  emails is already registered. Re-running adds nothing (tested).
+- **Content:** made-up names, `example.com` emails (reserved, never deliver mail), **no phone numbers** (an invented
+  number could belong to a real person, and it keeps the mock WhatsApp log quiet). Appointment times are relative
+  to "tomorrow" in the business time zone, so they are always in the future.
+- **Rejected:** SQL scripts or EF `HasData` (would bypass the business rules and live in migrations forever); a
+  separate CLI command (one more thing to learn for a portfolio demo).
+
+### D-56 One demo password from configuration
+- **Chosen (product owner's choice):** every demo account uses `DemoData:Password` (user-secrets; Compose:
+  `DEMO_PASSWORD`). Missing or shorter than 8 characters → nothing is added and the API logs a warning that names
+  the setting and the command to set it.
+- **Rejected:** a password in code or `appsettings.json` (the repository is public); one password per account
+  (more setup for no gain in a demo).
+
+### D-57 Visual theme: own-hosted Outfit font, CSS variables, still plain CSS
+- **Font:** Outfit 400/500/700/800 from the `@fontsource/outfit` package (OFL-1.1). Vite bundles the woff2 files,
+  so no request goes to a font CDN (privacy, works offline / in Docker). Every weight includes the `latin-ext`
+  subset, which has the Turkish letters (ğ, ı, İ, ş) and ₺.
+- **Theme:** one set of CSS variables in `index.css` (purple primary `#4b32d6`, yellow accent `#ffc83d`, 28px
+  radius). Contrast: white on the primary and dark text on the yellow both pass WCAG AA for normal text.
+- **Shared building blocks:** `Page` (purple header, optional hero with decoration), `Avatar` (initials),
+  `Status` (skeleton loaders, empty state, error and success alerts). Pages only compose them.
+- **Kept:** no UI kit and no CSS framework (D-43); the redesign changes markup and CSS only, not behaviour, API
+  calls or permissions.
+
+### D-58 Animations in CSS only, switched off for reduced motion
+- **Chosen:** keyframes in `index.css`: staggered rise-in of cards, hover lift, a pulse when an option is selected,
+  a 6-second float for the hero decoration, pop-in + confetti for the "appointment created" message, shimmer for
+  skeletons. Entrance animations use `animation-fill-mode: backwards`, so they never hold a transform that would
+  fight the hover lift.
+- **Reduced motion:** one `@media (prefers-reduced-motion: reduce)` block shortens every animation and transition
+  to ~0, removes hover transforms and hides the confetti.
+- **Accessibility:** decorations and confetti are `aria-hidden`; option buttons use `aria-pressed`; visible
+  `:focus-visible` ring (yellow on purple backgrounds); touch targets at least 44px; skip link to the main content.
+- **Rejected:** an animation library (framer-motion etc.): a runtime dependency for effects CSS already does.

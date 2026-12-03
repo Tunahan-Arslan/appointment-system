@@ -6,6 +6,7 @@ import { Field } from '../components/Field'
 import { ErrorBox } from '../components/Status'
 import { safeNext } from '../lib/redirect'
 import { compact, emailError, nameError, normalizePhone, passwordError, phoneError } from '../lib/validation'
+import { Page } from '../components/Page'
 
 interface Fields {
   fullName: string
@@ -68,8 +69,8 @@ export function RegisterPage() {
   }
 
   return (
-    <section className="card narrow">
-      <h1>Kayıt ol</h1>
+    <Page title="Kayıt ol" subtitle="Bir dakikada hesabını oluştur." width="narrow">
+      <section className="card">
       {error !== undefined && <ErrorBox error={error} />}
       <form onSubmit={submit} className="form" noValidate>
         <Field label="Ad soyad" autoComplete="name" maxLength={100} value={fields.fullName} onChange={set('fullName')} error={fieldErrors.fullName} />
@@ -98,6 +99,7 @@ export function RegisterPage() {
       <p className="muted">
         Zaten hesabınız var mı? <Link to={`/login?next=${encodeURIComponent(next)}`}>Giriş yapın</Link>
       </p>
-    </section>
+      </section>
+    </Page>
   )
 }

@@ -291,6 +291,7 @@ AppointmentService ── commit (locks released) ──► AppointmentNotifier 
 | DB connection string | `dotnet user-secrets` | generated per run (`TEST_SQLSERVER`) | built from `.env` (`MSSQL_SA_PASSWORD`) |
 | JWT signing key | `dotnet user-secrets` | random per test run / generated `.env` | `.env` |
 | Seed admin password | `dotnet user-secrets` | random per test run / generated `.env` | `.env` |
+| Demo data password (optional) | `dotnet user-secrets` | random per test run | `.env` (`DEMO_PASSWORD`) |
 
 `appsettings.json` contains only non-secret defaults. `.env.example` documents the
 required variables with empty values; Compose refuses to start while a required one is empty.
@@ -306,6 +307,8 @@ required variables with empty values; Compose refuses to start while a required 
   runtime image running as a non-root user; the web image is nginx with the Vite build output.
 - The API applies the EF Core migrations on startup (`Database:MigrateOnStartup=true`, only set in Compose,
   D-48), then seeds the admin. The `db` health check makes the API wait until SQL Server accepts logins.
+- Optional demo data (D-55): with `Database:SeedDemoData=true` the API fills a database that has no services yet,
+  through the normal application services, after the admin seed. Off by default everywhere.
 - nginx overwrites `X-Forwarded-For` with the address it saw; the API trusts the header only from nginx's
   fixed address (D-49), so the login rate limit counts real clients.
 - `GET /api/health` checks API + database (D-51); CI calls it through nginx.
@@ -329,6 +332,9 @@ required variables with empty values; Compose refuses to start while a required 
 - The availability response includes the shift, so the UI tells "staff member does not work this day" apart from
   "day is full".
 - `useLoad` keeps the previous data while reloading the same key, so a refresh after saving does not unmount forms.
+- Look and feel (stage 9, D-57, D-58): one theme of CSS variables in `index.css`, Outfit font bundled with the app,
+  `Page` for the purple page header (hero variant on the booking page), CSS-only animations that are switched off
+  under `prefers-reduced-motion`.
 
 ### Testing strategy
 

@@ -17,6 +17,7 @@ in Turkish; code, comments and documentation are in English.
 - [Preventing double bookings](#preventing-double-bookings)
 - [Notifications (mock WhatsApp)](#notifications-mock-whatsapp)
 - [Run with Docker](#run-with-docker)
+- [Demo data (optional)](#demo-data-optional)
 - [Local development](#local-development)
 - [Tests and CI](#tests-and-ci)
 - [Troubleshooting](#troubleshooting)
@@ -38,6 +39,8 @@ in Turkish; code, comments and documentation are in English.
 - JWT authentication with roles; endpoints require a login unless they are explicitly public.
 - Login rate limit per client IP that also works correctly behind the reverse proxy.
 - Clear error responses (RFC 9457 ProblemDetails), translated to Turkish in the UI.
+- Optional demo data (services, staff, customers, appointments), so a fresh installation is not empty.
+- Animated, mobile-friendly UI with keyboard support; all motion stops when the OS asks for reduced motion.
 - Customer notifications when an appointment is booked, rescheduled or cancelled. **The WhatsApp sender is a
   mock: no message is ever sent, it is only written to the log** (see below).
 
@@ -207,6 +210,39 @@ Notes:
 - There is no HTTPS in this setup. In a real deployment TLS is terminated in front of nginx.
 - The API connects as `sa` to keep the setup short; a real deployment would use a dedicated login.
 
+## Demo data (optional)
+
+A fresh installation starts empty. To look around quickly, let the API add sample data on startup. It runs
+**only when the database has no services yet**, so an existing database is never changed, and running it again
+adds nothing. All data goes through the normal application code, so every booking rule applies.
+
+| Key (user-secrets) | Docker (`.env`) | Meaning |
+|---|---|---|
+| `Database:SeedDemoData` | `SEED_DEMO_DATA` | `true` to switch it on (default `false`) |
+| `DemoData:Password` | `DEMO_PASSWORD` | password of every demo account, at least 8 characters |
+
+Without a password nothing is added and the API logs a warning. Local development, for an **empty** database:
+
+```powershell
+dotnet user-secrets set "Database:SeedDemoData" "true" --project src/AppointmentSystem.Api
+```
+
+```powershell
+dotnet user-secrets set "DemoData:Password" "<demo-password>" --project src/AppointmentSystem.Api
+```
+
+What you get (made-up people; `example.com` addresses never receive mail; no phone numbers):
+
+| Account | Role | Details |
+|---|---|---|
+| `elif.yildiz@example.com` | Staff (Kuaför) | Saç kesimi, Saç boyama, Fön; Mon–Sat 09:00–18:00 |
+| `can.aydin@example.com` | Staff (Berber) | Saç kesimi, Sakal tıraşı; Tue–Sat 10:00–19:00 |
+| `zeynep.koc@example.com` | Staff (Cilt bakım uzmanı) | Cilt bakımı, Fön; Mon–Fri 09:00–17:00 |
+| `ayse.demir@example.com`, `mehmet.kaya@example.com`, `deniz.sahin@example.com` | Customer | 7 appointments in total on the coming working days |
+
+Five services: Saç kesimi, Sakal tıraşı, Saç boyama, Fön, Cilt bakımı. The admin account still comes from
+`SeedAdmin:*`. To start over, use a new database name (or `docker compose down --volumes` with Docker).
+
 ## Local development
 
 Prerequisites:
@@ -239,6 +275,7 @@ profile (`%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`), outsid
 | `Jwt:SigningKey` | yes | random, at least 32 characters |
 | `SeedAdmin:Email` | no | first admin account, created at startup if no admin exists |
 | `SeedAdmin:Password` | no | at least 8 characters |
+| `Database:SeedDemoData`, `DemoData:Password` | no | optional sample data, see [Demo data](#demo-data-optional) |
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:AppointmentSystem" "Server=.;Database=AppointmentSystem;Trusted_Connection=True;TrustServerCertificate=True" --project src/AppointmentSystem.Api

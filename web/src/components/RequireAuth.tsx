@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router'
 import type { Role } from '../api/types'
 import { useAuth } from '../auth/useAuth'
 import { Empty } from './Status'
+import { Page } from './Page'
 
 /**
  * Sends anonymous visitors to the login page and back here afterwards. After the user logs out
@@ -19,7 +20,11 @@ export function RequireAuth({ roles, children }: { roles: Role[]; children: Reac
     return <Navigate to={`/login?next=${next}`} replace />
   }
   if (!roles.includes(session.user.role)) {
-    return <Empty>Bu sayfaya erişim yetkiniz yok.</Empty>
+    return (
+      <Page title="Erişim yok" width="narrow">
+        <Empty>Bu sayfaya erişim yetkiniz yok.</Empty>
+      </Page>
+    )
   }
   return children
 }
