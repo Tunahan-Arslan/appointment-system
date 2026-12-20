@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/Tunahan-Arslan/appointment-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Tunahan-Arslan/appointment-system/actions/workflows/ci.yml)
 
+**Türkçe özet:** Kuaför, güzellik salonu ve klinik gibi hizmet işletmeleri için bir online randevu sistemi.
+Müşteriler internetten randevu alır, erteler veya iptal eder; personel kendi takvimini ve çalışma saatlerini,
+yönetici ise hizmetleri, personeli ve tüm randevuları ayrı ekranlardan yönetir. Aynı anda gelen isteklerde
+bile aynı saate iki randevu verilmez. Denemek için Docker Compose yeterlidir: bkz.
+[Run with Docker](#run-with-docker).
+
 An appointment booking system for service businesses such as beauty salons and clinics. Customers
 book, reschedule and cancel appointments online. Staff see their own schedule and set their working
 hours. Admins manage services, staff and every appointment.
